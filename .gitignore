@@ -1,0 +1,11 @@
+# IDE files
+.vscode
+.idea
+
+# OS
+.DS_Store
+
+# Go
+/bin/
+/coverage.out
+*.test
