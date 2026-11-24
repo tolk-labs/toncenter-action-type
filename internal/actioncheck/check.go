@@ -203,21 +203,27 @@ func loadSchemas(dir string) ([]actionSchema, error) {
 
 	for _, entry := range entries {
 		const suffix = ".schema.json"
-		if entry.IsDir() || entry.Name() == actions.CommonSchemaFilename || !strings.HasSuffix(entry.Name(), suffix) {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, suffix) {
 			continue
 		}
 
-		path, err := filepath.Abs(filepath.Join(dir, entry.Name()))
+		switch name {
+		case actions.CommonSchemaFilename, actions.CommonTypesSchemaFilename:
+			continue
+		}
+
+		path, err := filepath.Abs(filepath.Join(dir, name))
 		if err != nil {
 			return nil, err
 		}
 
 		schema, err := compiler.Compile(path)
 		if err != nil {
-			return nil, fmt.Errorf("compile %s: %w", entry.Name(), err)
+			return nil, fmt.Errorf("compile %s: %w", name, err)
 		}
 
-		schemas = append(schemas, actionSchema{strings.TrimSuffix(entry.Name(), suffix), schema})
+		schemas = append(schemas, actionSchema{strings.TrimSuffix(name, suffix), schema})
 	}
 
 	if len(schemas) == 0 {

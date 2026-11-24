@@ -10,8 +10,8 @@ import (
 
 const CommonSchemaFilename = "common.schema.json"
 
-// CommonSchema defines the shared Action fields.
-func CommonSchema() *jsonschema.Schema {
+// NewGenerator starts with the shared Action fields and their definitions.
+func NewGenerator() *Generator {
 	action := reflect.TypeFor[models.Action]()
 	base := newReflector().ReflectFromType(action)
 	definitions := base.Definitions
@@ -30,15 +30,27 @@ func CommonSchema() *jsonschema.Schema {
 	base.Definitions = nil
 	base.Title = "ActionBase"
 
-	addNullability(base, action, definitions, make(map[*jsonschema.Schema]bool))
-
 	definitions[base.Title] = base
 
-	return &jsonschema.Schema{
+	common := &jsonschema.Schema{
 		Version:     jsonschema.Version,
 		Title:       "ActionCommon",
 		Type:        "object",
 		Ref:         "#/$defs/ActionBase",
 		Definitions: definitions,
 	}
+
+	g := &Generator{
+		common:      common,
+		commonTypes: make(jsonschema.Definitions),
+	}
+
+	g.addNullability(base, action, definitions, make(map[*jsonschema.Schema]bool))
+
+	return g
+}
+
+// CommonSchema describes the shared Action fields.
+func (g *Generator) CommonSchema() *jsonschema.Schema {
+	return g.common
 }

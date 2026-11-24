@@ -10,7 +10,7 @@ import (
 )
 
 func TestSchemaTonTransfer(t *testing.T) {
-	schema, err := Schema("ton_transfer")
+	schema, err := NewGenerator().Schema("ton_transfer")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,12 +27,15 @@ func TestSchemaTonTransfer(t *testing.T) {
 		t.Error("omitempty field must not be required")
 	}
 
-	for name, kind := range map[string]string{
-		"source": "string", "destination": "string",
-		"comment": "string", "value": "string", "encrypted": "boolean",
+	for name, sharedType := range map[string]string{
+		"source":      "NullableAccountAddress",
+		"destination": "NullableAccountAddress",
+		"comment":     "NullableString",
+		"value":       "NullableString",
+		"encrypted":   "NullableBoolean",
 	} {
 		property, _ := details.Properties.Get(name)
-		assertNullable(t, property, kind)
+		assertSharedType(t, property, sharedType)
 	}
 
 	extra, _ := details.Properties.Get("value_extra_currencies")
@@ -40,7 +43,7 @@ func TestSchemaTonTransfer(t *testing.T) {
 }
 
 func TestSchemaCallContract(t *testing.T) {
-	schema, err := Schema("call_contract")
+	schema, err := NewGenerator().Schema("call_contract")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,11 +54,11 @@ func TestSchemaCallContract(t *testing.T) {
 	}
 
 	opcode, _ := details.Properties.Get("opcode")
-	assertNullable(t, opcode, "string")
+	assertSharedType(t, opcode, "NullableOpcodeType")
 }
 
 func TestSchemaNestedDetails(t *testing.T) {
-	schema, err := Schema("jetton_swap")
+	schema, err := NewGenerator().Schema("jetton_swap")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +69,7 @@ func TestSchemaNestedDetails(t *testing.T) {
 	}
 
 	amount, _ := transfer.Properties.Get("amount")
-	assertNullable(t, amount, "string")
+	assertSharedType(t, amount, "NullableString")
 
 	peers, _ := detailsSchema(t, schema).Properties.Get("peer_swaps")
 	assertNullable(t, peers, "array")
@@ -77,9 +80,11 @@ func TestSchemaNestedDetails(t *testing.T) {
 }
 
 func TestSchemaAllActions(t *testing.T) {
+	generator := NewGenerator()
+
 	for _, name := range List() {
 		t.Run(name, func(t *testing.T) {
-			schema, err := Schema(name)
+			schema, err := generator.Schema(name)
 			if name == "coffee_mev_protect_failed_swap" {
 				if err == nil || schema != nil {
 					t.Fatal("unsupported action must return an error and no schema")
@@ -113,7 +118,7 @@ func TestSchemaAllActions(t *testing.T) {
 }
 
 func TestCommonSchema(t *testing.T) {
-	schema := CommonSchema()
+	schema := NewGenerator().CommonSchema()
 	base := schema.Definitions["ActionBase"]
 	if base == nil {
 		t.Fatal("missing ActionBase")
@@ -158,5 +163,14 @@ func assertNullable(t *testing.T, schema *jsonschema.Schema, kind string) {
 	t.Helper()
 	if schema == nil || len(schema.AnyOf) != 2 || schema.AnyOf[0].Type != kind || schema.AnyOf[1].Type != "null" {
 		t.Fatalf("expected %s or null, got %+v", kind, schema)
+	}
+}
+
+func assertSharedType(t *testing.T, schema *jsonschema.Schema, name string) {
+	t.Helper()
+	ref := CommonTypesSchemaFilename + "#/$defs/" + name
+
+	if schema == nil || schema.Ref != ref || schema.Type != "" || len(schema.AnyOf) != 0 {
+		t.Fatalf("expected a reference to %s, got %+v", name, schema)
 	}
 }

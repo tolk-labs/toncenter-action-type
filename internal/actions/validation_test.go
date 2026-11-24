@@ -13,25 +13,33 @@ import (
 const schemaURL = "https://schemas.example.test/"
 
 func TestValidateAllActions(t *testing.T) {
-	compiler := newSchemaCompiler(t)
+	generator := NewGenerator()
+	compiler := validator.NewCompiler()
+	var names []string
 
 	for _, name := range List() {
+		schema, err := generator.Schema(name)
+		if errors.Is(err, ErrUnsupportedAction) {
+			continue
+		}
+
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		url := schemaURL + name + ".schema.json"
+		if err := compiler.AddResource(url, jsonValue(t, schema)); err != nil {
+			t.Fatal(err)
+		}
+
+		names = append(names, name)
+	}
+
+	addCommonResources(t, compiler, generator)
+
+	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
-			schema, err := Schema(name)
-			if errors.Is(err, ErrUnsupportedAction) {
-				return
-			}
-
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			url := schemaURL + name + ".schema.json"
-			if err := compiler.AddResource(url, jsonValue(t, schema)); err != nil {
-				t.Fatal(err)
-			}
-
-			compiled, err := compiler.Compile(url)
+			compiled, err := compiler.Compile(schemaURL + name + ".schema.json")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,49 +105,59 @@ func TestValidateActionFields(t *testing.T) {
 }
 
 func TestValidateOpcode(t *testing.T) {
-	compiled := compileAction(t, "call_contract")
-	action, err := parse.ParseRawAction(&models.RawAction{Type: "call_contract", Opcode: new(models.OpcodeType(42))})
-	if err != nil {
-		t.Fatal(err)
-	}
+	for _, name := range []string{"call_contract", "contract_deploy"} {
+		t.Run(name, func(t *testing.T) {
+			compiled := compileAction(t, name)
+			action, err := parse.ParseRawAction(&models.RawAction{Type: name, Opcode: new(models.OpcodeType(42))})
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	value := jsonValue(t, action).(map[string]any)
-	if err := compiled.Validate(value); err != nil {
-		t.Fatalf("serialized string opcode was rejected: %v", err)
-	}
+			value := jsonValue(t, action).(map[string]any)
+			details := value["details"].(map[string]any)
+			if details["opcode"] != "0x0000002a" {
+				t.Fatalf("unexpected API opcode: %v", details["opcode"])
+			}
 
-	for _, opcode := range []any{nil, "0x0000002a"} {
-		value["details"].(map[string]any)["opcode"] = opcode
-		if err := compiled.Validate(value); err != nil {
-			t.Errorf("opcode %v was rejected: %v", opcode, err)
-		}
-	}
+			for _, opcode := range []any{nil, details["opcode"], 42, -1} {
+				details["opcode"] = opcode
+				if err := compiled.Validate(value); err != nil {
+					t.Errorf("opcode %v was rejected: %v", opcode, err)
+				}
+			}
 
-	for _, opcode := range []any{42, true} {
-		value["details"].(map[string]any)["opcode"] = opcode
-		if err := compiled.Validate(value); err == nil {
-			t.Errorf("non-string opcode %v must be rejected", opcode)
-		}
+			for _, opcode := range []any{1.5, true} {
+				details["opcode"] = opcode
+				if err := compiled.Validate(value); err == nil {
+					t.Errorf("invalid opcode %v was accepted", opcode)
+				}
+			}
+		})
 	}
 }
 
-func newSchemaCompiler(t *testing.T) *validator.Compiler {
+func addCommonResources(t *testing.T, compiler *validator.Compiler, generator *Generator) {
 	t.Helper()
-	compiler := validator.NewCompiler()
-	if err := compiler.AddResource(schemaURL+CommonSchemaFilename, jsonValue(t, CommonSchema())); err != nil {
+
+	if err := compiler.AddResource(schemaURL+CommonTypesSchemaFilename, jsonValue(t, generator.CommonTypesSchema())); err != nil {
 		t.Fatal(err)
 	}
 
-	return compiler
+	if err := compiler.AddResource(schemaURL+CommonSchemaFilename, jsonValue(t, generator.CommonSchema())); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func compileAction(t *testing.T, name string) *validator.Schema {
 	t.Helper()
-	compiler := newSchemaCompiler(t)
-	schema, err := Schema(name)
+	generator := NewGenerator()
+	schema, err := generator.Schema(name)
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	compiler := validator.NewCompiler()
+	addCommonResources(t, compiler, generator)
 
 	url := schemaURL + name + ".schema.json"
 	if err := compiler.AddResource(url, jsonValue(t, schema)); err != nil {

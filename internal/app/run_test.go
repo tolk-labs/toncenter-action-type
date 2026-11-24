@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/tolk-labs/toncenter-action-type/internal/actions"
 )
 
 func TestGenerateSchemas(t *testing.T) {
@@ -18,8 +20,8 @@ func TestGenerateSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(files) != 95 {
-		t.Fatalf("got %d files, want 94 action schemas and one common schema", len(files))
+	if len(files) != 96 {
+		t.Fatalf("got %d files, want 94 action schemas and two common schemas", len(files))
 	}
 
 	for _, file := range files {
@@ -29,21 +31,35 @@ func TestGenerateSchemas(t *testing.T) {
 		}
 
 		var schema struct {
-			Version string `json:"$schema"`
-			Type    string `json:"type"`
+			Version     string                     `json:"$schema"`
+			Type        string                     `json:"type"`
+			Definitions map[string]json.RawMessage `json:"$defs"`
 		}
 
 		if err := json.Unmarshal(data, &schema); err != nil {
 			t.Fatalf("%s: %v", file.Name(), err)
 		}
 
-		if schema.Type != "object" || schema.Version == "" {
-			t.Errorf("%s: expected an object JSON Schema", file.Name())
+		if schema.Version == "" {
+			t.Errorf("%s: missing JSON Schema version", file.Name())
+		}
+
+		_, definesOpcode := schema.Definitions["NullableOpcodeType"]
+		if file.Name() == actions.CommonTypesSchemaFilename {
+			if schema.Type != "" || !definesOpcode {
+				t.Errorf("%s: expected shared type definitions", file.Name())
+			}
+
+			continue
+		}
+
+		if schema.Type != "object" || definesOpcode {
+			t.Errorf("%s: expected an object schema with references to shared types", file.Name())
 		}
 	}
 
-	for _, name := range []string{"ton_transfer", "unknown", "common"} {
-		if _, err := os.Stat(filepath.Join(output, name+".schema.json")); err != nil {
+	for _, name := range []string{"ton_transfer.schema.json", "unknown.schema.json", actions.CommonSchemaFilename, actions.CommonTypesSchemaFilename} {
+		if _, err := os.Stat(filepath.Join(output, name)); err != nil {
 			t.Error(err)
 		}
 	}

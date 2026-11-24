@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/invopop/jsonschema"
 	"github.com/tolk-labs/toncenter-action-type/internal/actions"
 )
 
@@ -23,18 +24,17 @@ func Run() error {
 }
 
 func generateSchemas(output string) error {
-	if err := os.MkdirAll(output, 0o755); err != nil {
-		return err
+	type actionSchema struct {
+		name   string
+		schema *jsonschema.Schema
 	}
 
-	if err := writeSchema(filepath.Join(output, actions.CommonSchemaFilename), actions.CommonSchema()); err != nil {
-		return err
-	}
+	generator := actions.NewGenerator()
+	names := actions.List()
+	schemas := make([]actionSchema, 0, len(names))
 
-	created := 0
-
-	for _, name := range actions.List() {
-		schema, err := actions.Schema(name)
+	for _, name := range names {
+		schema, err := generator.Schema(name)
 		if errors.Is(err, actions.ErrUnsupportedAction) {
 			fmt.Fprintf(os.Stderr, "Skipping %s: %v\n", name, err)
 
@@ -45,15 +45,30 @@ func generateSchemas(output string) error {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 
-		filename := filepath.Join(output, name+".schema.json")
-		if err := writeSchema(filename, schema); err != nil {
-			return err
-		}
-
-		created++
+		schemas = append(schemas, actionSchema{name, schema})
 	}
 
-	fmt.Printf("Created %d action schemas and %s in %s\n", created, actions.CommonSchemaFilename, output)
+	if err := os.MkdirAll(output, 0o755); err != nil {
+		return err
+	}
+
+	if err := writeSchema(filepath.Join(output, actions.CommonTypesSchemaFilename), generator.CommonTypesSchema()); err != nil {
+		return err
+	}
+
+	if err := writeSchema(filepath.Join(output, actions.CommonSchemaFilename), generator.CommonSchema()); err != nil {
+		return err
+	}
+
+	for _, entry := range schemas {
+		filename := filepath.Join(output, entry.name+".schema.json")
+		if err := writeSchema(filename, entry.schema); err != nil {
+			return err
+		}
+	}
+
+	fmt.Printf("Created %d action schemas, %s and %s in %s\n",
+		len(schemas), actions.CommonSchemaFilename, actions.CommonTypesSchemaFilename, output)
 
 	return nil
 }

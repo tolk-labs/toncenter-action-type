@@ -161,8 +161,12 @@ func TestRunFullActionSchemas(t *testing.T) {
 	cfg := testConfig(t, "sample")
 	cfg.Offline = true
 	files := map[string]string{
+		"common_types.schema.json": `{"$defs":{"LogicalTime":{"type":"string"}}}`,
 		"common.schema.json": `{"$defs":{"Base":{
-			"type":"object","properties":{"action_id":{"type":"string"},"start_lt":{"type":"string"}},
+			"type":"object","properties":{
+				"action_id":{"type":"string"},
+				"start_lt":{"$ref":"common_types.schema.json#/$defs/LogicalTime"}
+			},
 			"required":["action_id","start_lt"]
 		}}}`,
 		"sample.schema.json": `{
@@ -193,7 +197,7 @@ func TestRunFullActionSchemas(t *testing.T) {
 
 	report := readReport(t, cfg.OutputDir, "report-offline.json")
 	if report.TypeCount != 1 || report.Summary.Valid != 1 || report.Summary.Invalid != 1 {
-		t.Fatalf("common schema must be skipped and complete Actions validated: %+v", report)
+		t.Fatalf("common schemas must be skipped and complete Actions validated: %+v", report)
 	}
 
 	if !strings.Contains(report.Results[0].Failures[0].Error, "/start_lt") {
