@@ -1,7 +1,13 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/tolk-labs/toncenter-action-type/internal/actions"
+)
 
 func main() {
-	fmt.Println("Hello, Go!")
+	for _, action := range actions.List() {
+		fmt.Println(action)
+	}
 }
