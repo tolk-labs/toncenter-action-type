@@ -20,8 +20,8 @@ func TestGenerateSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(files) != 96 {
-		t.Fatalf("got %d files, want 94 action schemas and two common schemas", len(files))
+	if len(files) != 97 {
+		t.Fatalf("got %d files, want 95 action schemas and two common schemas", len(files))
 	}
 
 	for _, file := range files {
@@ -58,7 +58,7 @@ func TestGenerateSchemas(t *testing.T) {
 		}
 	}
 
-	for _, name := range []string{"ton_transfer.schema.json", "unknown.schema.json", actions.CommonSchemaFilename, actions.CommonTypesSchemaFilename} {
+	for _, name := range []string{"extra_currency_transfer.schema.json", "ton_transfer.schema.json", "unknown.schema.json", actions.CommonSchemaFilename, actions.CommonTypesSchemaFilename} {
 		if _, err := os.Stat(filepath.Join(output, name)); err != nil {
 			t.Error(err)
 		}

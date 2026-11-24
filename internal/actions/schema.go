@@ -19,10 +19,16 @@ const (
 type Generator struct {
 	common      *jsonschema.Schema
 	commonTypes jsonschema.Definitions
+	derived     map[string][]detailsVariant
 }
 
 // NewGenerator starts with the shared Action fields and their definitions.
-func NewGenerator() *Generator {
+func NewGenerator() (*Generator, error) {
+	derived, err := derivedDetailsVariants()
+	if err != nil {
+		return nil, err
+	}
+
 	action := reflect.TypeFor[models.Action]()
 	base := newReflector().ReflectFromType(action)
 	definitions := base.Definitions
@@ -54,18 +60,37 @@ func NewGenerator() *Generator {
 	g := &Generator{
 		common:      common,
 		commonTypes: make(jsonschema.Definitions),
+		derived:     derived,
 	}
 
 	g.addNullability(base, action, definitions, make(map[*jsonschema.Schema]bool))
 
-	return g
+	return g, nil
+}
+
+// List returns the action types to generate, including derived response types.
+func (g *Generator) List() []string {
+	names := baseActionTypes()
+	for name := range g.derived {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+
+	slices.Sort(names)
+
+	return names
 }
 
 // Schema describes a complete Action with its specific type and details.
 func (g *Generator) Schema(name string) (*jsonschema.Schema, error) {
-	variants, err := detailsVariants(name)
-	if err != nil {
-		return nil, err
+	variants := g.derived[name]
+	if variants == nil {
+		var err error
+		variants, err = detailsVariants(name)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	reflector := newReflector()
@@ -100,6 +125,21 @@ func (g *Generator) Schema(name string) (*jsonschema.Schema, error) {
 				dex.Enum = variant.dexes
 			} else {
 				dex.Not = &jsonschema.Schema{Enum: alternateDexes}
+			}
+		}
+
+		if name := variant.currencyMap; name != "" {
+			currencies, ok := data.Properties.Get(name)
+			if !ok || len(currencies.AnyOf) != 2 || currencies.AnyOf[0].Type != "object" {
+				return nil, fmt.Errorf("expected nullable map %s in %s", name, data.Title)
+			}
+
+			currencies = currencies.AnyOf[0]
+			currencies.MinProperties = new(uint64(1))
+			data.Properties.Set(name, currencies)
+
+			if !slices.Contains(data.Required, name) {
+				data.Required = append(data.Required, name)
 			}
 		}
 

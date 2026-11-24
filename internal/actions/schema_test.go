@@ -9,8 +9,19 @@ import (
 	"github.com/invopop/jsonschema"
 )
 
+func testGenerator(t *testing.T) *Generator {
+	t.Helper()
+
+	generator, err := NewGenerator()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return generator
+}
+
 func TestSchemaTonTransfer(t *testing.T) {
-	schema, err := NewGenerator().Schema("ton_transfer")
+	schema, err := testGenerator(t).Schema("ton_transfer")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +54,7 @@ func TestSchemaTonTransfer(t *testing.T) {
 }
 
 func TestSchemaCallContract(t *testing.T) {
-	schema, err := NewGenerator().Schema("call_contract")
+	schema, err := testGenerator(t).Schema("call_contract")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +69,7 @@ func TestSchemaCallContract(t *testing.T) {
 }
 
 func TestSchemaNestedDetails(t *testing.T) {
-	schema, err := NewGenerator().Schema(actionTypeJettonSwap)
+	schema, err := testGenerator(t).Schema(actionTypeJettonSwap)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,9 +103,9 @@ func TestSchemaNestedDetails(t *testing.T) {
 }
 
 func TestSchemaAllActions(t *testing.T) {
-	generator := NewGenerator()
+	generator := testGenerator(t)
 
-	for _, name := range List() {
+	for _, name := range generator.List() {
 		t.Run(name, func(t *testing.T) {
 			schema, err := generator.Schema(name)
 			if name == "coffee_mev_protect_failed_swap" {
@@ -130,7 +141,7 @@ func TestSchemaAllActions(t *testing.T) {
 }
 
 func TestCommonSchema(t *testing.T) {
-	schema := NewGenerator().CommonSchema()
+	schema := testGenerator(t).CommonSchema()
 	base := schema.Definitions["ActionBase"]
 	if base == nil {
 		t.Fatal("missing ActionBase")

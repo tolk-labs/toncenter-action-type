@@ -29,8 +29,12 @@ func generateSchemas(output string) error {
 		schema *jsonschema.Schema
 	}
 
-	generator := actions.NewGenerator()
-	names := actions.List()
+	generator, err := actions.NewGenerator()
+	if err != nil {
+		return err
+	}
+
+	names := generator.List()
 	schemas := make([]actionSchema, 0, len(names))
 
 	for _, name := range names {

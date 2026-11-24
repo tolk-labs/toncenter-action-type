@@ -22,7 +22,7 @@ func TestSharedTypesPreserveEncodingAndConstraints(t *testing.T) {
 		Comment *string                `json:"comment" jsonschema:"pattern=^text$"`
 	}
 
-	generator := NewGenerator()
+	generator := testGenerator(t)
 	definitions := generator.CommonTypesSchema().Definitions
 	if definitions["NullableSampleRate"] != nil {
 		t.Fatal("unused type must not be defined")

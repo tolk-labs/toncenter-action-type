@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/toncenter/ton-indexer/ton-index-go/index/models"
 	"github.com/toncenter/ton-indexer/ton-index-go/index/parse"
@@ -18,8 +19,7 @@ var ErrUnsupportedAction = errors.New("unsupported action type")
 // Candidate inputs for ParseRawAction, which selects the actual details model.
 var jettonSwapProbeDexes = [...]string{"tonco", "dedust_v2"}
 
-// List returns sorted, unique action names from all groups and versions.
-func List() []string {
+func baseActionTypes() []string {
 	shortcuts := slices.Collect(maps.Keys(models.ActionTypeShortcuts))
 	actions := models.ExpandActionTypeShortcuts(shortcuts)
 
@@ -29,12 +29,61 @@ func List() []string {
 }
 
 type detailsVariant struct {
-	model reflect.Type
-	dexes []any
+	model       reflect.Type
+	dexes       []any
+	currencyMap string
+}
+
+// DerivedActionTypes returns response types emitted from other raw action types.
+func DerivedActionTypes() ([]string, error) {
+	variants, err := derivedDetailsVariants()
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.Sorted(maps.Keys(variants)), nil
+}
+
+func extraCurrencyInputs() []models.RawAction {
+	currencies := map[string]string{"100": "1"}
+
+	return []models.RawAction{
+		{Type: "call_contract", ExtraCurrencies: currencies},
+		{Type: "ton_transfer", ExtraCurrencies: currencies},
+	}
+}
+
+func derivedDetailsVariants() (map[string][]detailsVariant, error) {
+	variants := make(map[string][]detailsVariant)
+
+	for _, raw := range extraCurrencyInputs() {
+		name, model, err := parseDetails(&raw)
+		if err != nil {
+			return nil, fmt.Errorf("extra currencies for %s: %w", raw.Type, err)
+		}
+
+		if name == raw.Type {
+			continue
+		}
+
+		field, ok := model.FieldByName("ExtraCurrencies")
+		if !ok {
+			return nil, fmt.Errorf("%s: missing ExtraCurrencies field", model)
+		}
+
+		property, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if property == "" {
+			property = field.Name
+		}
+
+		variants[name] = append(variants[name], detailsVariant{model: model, currencyMap: property})
+	}
+
+	return variants, nil
 }
 
 func detailsVariants(name string) ([]detailsVariant, error) {
-	base, err := detailsType(&models.RawAction{Type: name})
+	_, base, err := parseDetails(&models.RawAction{Type: name})
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +94,7 @@ func detailsVariants(name string) ([]detailsVariant, error) {
 	}
 
 	for _, dex := range jettonSwapProbeDexes {
-		model, err := detailsType(&models.RawAction{Type: name, JettonSwapDex: &dex})
+		_, model, err := parseDetails(&models.RawAction{Type: name, JettonSwapDex: &dex})
 		if err != nil {
 			return nil, fmt.Errorf("dex %s: %w", dex, err)
 		}
@@ -67,25 +116,25 @@ func detailsVariants(name string) ([]detailsVariant, error) {
 	return variants, nil
 }
 
-// detailsType returns the details model produced by the upstream parser.
-func detailsType(raw *models.RawAction) (reflect.Type, error) {
+// parseDetails returns the response name and details model produced by the upstream parser.
+func parseDetails(raw *models.RawAction) (string, reflect.Type, error) {
 	action, err := parse.ParseRawAction(raw)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 
 	if action.RawAction != nil {
-		return nil, ErrUnsupportedAction
+		return "", nil, ErrUnsupportedAction
 	}
 
 	details := reflect.TypeOf(action.Details)
 	if details == nil {
-		return nil, fmt.Errorf("missing details type")
+		return "", nil, fmt.Errorf("missing details type")
 	}
 
 	if details.Kind() == reflect.Pointer {
 		details = details.Elem()
 	}
 
-	return details, nil
+	return action.Type, details, nil
 }

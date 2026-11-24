@@ -13,11 +13,11 @@ import (
 const schemaURL = "https://schemas.example.test/"
 
 func TestValidateAllActions(t *testing.T) {
-	generator := NewGenerator()
+	generator := testGenerator(t)
 	compiler := validator.NewCompiler()
 	var names []string
 
-	for _, name := range List() {
+	for _, name := range baseActionTypes() {
 		schema, err := generator.Schema(name)
 		if errors.Is(err, ErrUnsupportedAction) {
 			continue
@@ -184,6 +184,47 @@ func TestValidateJettonSwapVariants(t *testing.T) {
 	}
 }
 
+func TestValidateExtraCurrencyTransferVariants(t *testing.T) {
+	const name = "extra_currency_transfer"
+	compiled := compileAction(t, name)
+
+	for _, raw := range extraCurrencyInputs() {
+		t.Run(raw.Type, func(t *testing.T) {
+			action, err := parse.ParseRawAction(&raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if action.Type != name {
+				t.Fatalf("got type %q, want %q", action.Type, name)
+			}
+
+			value := jsonValue(t, action).(map[string]any)
+			if err := compiled.Validate(value); err != nil {
+				t.Fatalf("parsed extra currency transfer was rejected: %v", err)
+			}
+
+			details := value["details"].(map[string]any)
+			property := "extra_currencies"
+			if raw.Type == "ton_transfer" {
+				property = "value_extra_currencies"
+			}
+
+			for _, invalid := range []any{nil, map[string]any{}, map[string]any{"100": 1}} {
+				details[property] = invalid
+				if err := compiled.Validate(value); err == nil {
+					t.Errorf("accepted invalid %s: %v", property, invalid)
+				}
+			}
+
+			delete(details, property)
+			if err := compiled.Validate(value); err == nil {
+				t.Errorf("accepted missing %s", property)
+			}
+		})
+	}
+}
+
 func addCommonResources(t *testing.T, compiler *validator.Compiler, generator *Generator) {
 	t.Helper()
 
@@ -198,7 +239,7 @@ func addCommonResources(t *testing.T, compiler *validator.Compiler, generator *G
 
 func compileAction(t *testing.T, name string) *validator.Schema {
 	t.Helper()
-	generator := NewGenerator()
+	generator := testGenerator(t)
 	schema, err := generator.Schema(name)
 	if err != nil {
 		t.Fatal(err)

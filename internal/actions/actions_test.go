@@ -22,13 +22,13 @@ func TestDetailsType(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := detailsType(&models.RawAction{Type: test.name})
+			name, got, err := parseDetails(&models.RawAction{Type: test.name})
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if got != test.want {
-				t.Fatalf("got %v, want %v", got, test.want)
+			if name != test.name || got != test.want {
+				t.Fatalf("got %s with %v, want %s with %v", name, got, test.name, test.want)
 			}
 		})
 	}
@@ -37,7 +37,7 @@ func TestDetailsType(t *testing.T) {
 func TestDetailsTypeUnsupported(t *testing.T) {
 	for _, name := range []string{"coffee_mev_protect_failed_swap", "nonexistent_action"} {
 		t.Run(name, func(t *testing.T) {
-			details, err := detailsType(&models.RawAction{Type: name})
+			_, details, err := parseDetails(&models.RawAction{Type: name})
 			if err == nil || details != nil {
 				t.Fatalf("got %v, %v; want no type and an error", details, err)
 			}

@@ -134,6 +134,28 @@ func TestRunLiveAndOffline(t *testing.T) {
 	}
 }
 
+func TestRunSkipsDerivedActionFilters(t *testing.T) {
+	cfg := testConfig(t, "sample", "extra_currency_transfer")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if name := r.URL.Query().Get("action_type"); name != "sample" {
+			t.Errorf("unexpected action filter: %s", name)
+		}
+
+		w.Write([]byte(`{"actions":[{"action_id":"ok","type":"sample","details":{"transfer":{"amount":9007199254740993}}}]}`))
+	}))
+	defer server.Close()
+
+	cfg.Endpoint = server.URL
+	if err := Run(context.Background(), cfg, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+
+	report := readReport(t, cfg.OutputDir, "report.json")
+	if report.TypeCount != 1 || report.Summary.Valid != 1 {
+		t.Fatalf("unexpected report: %+v", report)
+	}
+}
+
 func TestMalformedResponses(t *testing.T) {
 	cfg := testConfig(t, "sample")
 	schemas, err := loadSchemas(cfg.SchemaDir)

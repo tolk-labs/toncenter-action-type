@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -98,6 +99,20 @@ func Run(ctx context.Context, cfg Config, output io.Writer) error {
 	schemas, err := loadSchemas(cfg.SchemaDir)
 	if err != nil {
 		return err
+	}
+
+	if !cfg.Offline {
+		derivedTypes, err := actions.DerivedActionTypes()
+		if err != nil {
+			return err
+		}
+
+		schemas = slices.DeleteFunc(schemas, func(entry actionSchema) bool {
+			return slices.Contains(derivedTypes, entry.name)
+		})
+		if len(schemas) == 0 {
+			return fmt.Errorf("no schemas for directly queryable actions in %s", cfg.SchemaDir)
+		}
 	}
 
 	if err := os.MkdirAll(cfg.OutputDir, 0o755); err != nil {
