@@ -1,11 +1,12 @@
 # toncenter-action-type
 
-Выводит названия Actions из локального репозитория `ton-indexer`.
+Выводит названия Actions и Go-типы их `details` из локального `ton-indexer`.
 
 ## Структура
 
 - `main.go` — точка входа и вывод списка.
 - `internal/actions/actions.go` — получение названий Actions из `ton-indexer`.
+- `internal/actions/details.go` — определение типа `details` через `ParseRawAction`.
 
 ## Требования
 
@@ -29,12 +30,25 @@ go run .
 
 Программа импортирует пакет `models` из `ton-index-go` и передаёт все ключи
 `ActionTypeShortcuts` в `ExpandActionTypeShortcuts`. Эта функция раскрывает
-группы и версии и убирает дубли. Результат сортируется по алфавиту:
-один Action на строку.
+группы и версии и убирает дубли. Для каждого названия вызывается
+`ParseRawAction` с `RawAction{Type: name}`. Через reflection определяется
+тип полученного `details`; указатель снимается. Результат сортируется
+по названию Action:
+
+```text
+jetton_transfer → models.ActionDetailsJettonTransfer
+ton_transfer → models.ActionDetailsTonTransfer
+unknown → struct {}
+```
 
 Выводятся Actions из всех групп, включая те, которые не входят в `latest`.
-Это список объявленных названий; наличие обработки каждого Action здесь
-пока не проверяется. Поля и типы Actions пока не извлекаются.
+Если название не поддерживается парсером, справа выводится
+`unsupported action type`. `unknown` поддерживается и имеет пустой `details`.
+
+Вывод показывает тип для пустого `RawAction`, заполненного только названием.
+Другие варианты, зависящие от данных, пока не извлекаются: например,
+`jetton_swap` для Tonco и DeDust v2 использует другой тип `details`.
+Поля структур пока не извлекаются.
 
 ## Сборка
 
