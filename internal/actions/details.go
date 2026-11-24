@@ -1,12 +1,15 @@
 package actions
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 
 	"github.com/toncenter/ton-indexer/ton-index-go/index/models"
 	"github.com/toncenter/ton-indexer/ton-index-go/index/parse"
 )
+
+var ErrUnsupportedAction = errors.New("unsupported action type")
 
 // DetailsType returns the details type produced for an otherwise empty RawAction.
 // Additional variants selected by other RawAction fields are not discovered.
@@ -17,7 +20,7 @@ func DetailsType(name string) (reflect.Type, error) {
 	}
 
 	if action.RawAction != nil {
-		return nil, fmt.Errorf("unsupported action type")
+		return nil, ErrUnsupportedAction
 	}
 
 	details := reflect.TypeOf(action.Details)

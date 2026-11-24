@@ -2,17 +2,14 @@ package main
 
 import (
 	"fmt"
+	"os"
 
-	"github.com/tolk-labs/toncenter-action-type/internal/actions"
+	"github.com/tolk-labs/toncenter-action-type/internal/app"
 )
 
 func main() {
-	for _, action := range actions.List() {
-		details, err := actions.DetailsType(action)
-		if err != nil {
-			fmt.Printf("%s → %v\n", action, err)
-			continue
-		}
-		fmt.Printf("%s → %s\n", action, details)
+	if err := app.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 }

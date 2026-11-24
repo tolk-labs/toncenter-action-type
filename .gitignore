@@ -9,3 +9,6 @@
 /bin/
 /coverage.out
 *.test
+
+# Project
+schemas
