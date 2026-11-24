@@ -1,6 +1,8 @@
 package actions
 
 import (
+	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -61,26 +63,54 @@ func NewGenerator() *Generator {
 
 // Schema describes a complete Action with its specific type and details.
 func (g *Generator) Schema(name string) (*jsonschema.Schema, error) {
-	details, err := DetailsType(name)
+	variants, err := detailsVariants(name)
 	if err != nil {
 		return nil, err
 	}
 
 	reflector := newReflector()
-	data := reflector.ReflectFromType(details)
-	definitions := data.Definitions
+	definitions := make(jsonschema.Definitions)
+	refs := make([]*jsonschema.Schema, 0, len(variants))
+	var alternateDexes []any
 
-	g.addNullability(data, details, definitions, make(map[*jsonschema.Schema]bool))
-
-	data.Definitions = nil
-	data.Version = ""
-	data.Title = details.Name()
-
-	if data.Title == "" {
-		data.Title = "ActionDetailsUnknown"
+	for _, variant := range variants {
+		alternateDexes = append(alternateDexes, variant.dexes...)
 	}
 
-	definitions[data.Title] = data
+	for _, variant := range variants {
+		data := reflector.ReflectFromType(variant.model)
+		g.addNullability(data, variant.model, data.Definitions, make(map[*jsonschema.Schema]bool))
+		maps.Copy(definitions, data.Definitions)
+
+		data.Definitions = nil
+		data.Version = ""
+		data.Title = variant.model.Name()
+
+		if data.Title == "" {
+			data.Title = "ActionDetailsUnknown"
+		}
+
+		if len(alternateDexes) > 0 {
+			dex, ok := data.Properties.Get("dex")
+			if !ok {
+				return nil, fmt.Errorf("missing dex property for %s", data.Title)
+			}
+
+			if len(variant.dexes) > 0 {
+				dex.Enum = variant.dexes
+			} else {
+				dex.Not = &jsonschema.Schema{Enum: alternateDexes}
+			}
+		}
+
+		definitions[data.Title] = data
+		refs = append(refs, &jsonschema.Schema{Ref: "#/$defs/" + data.Title})
+	}
+
+	details := refs[0]
+	if len(refs) > 1 {
+		details = &jsonschema.Schema{OneOf: refs}
+	}
 
 	properties := jsonschema.NewProperties()
 	properties.Set("type", &jsonschema.Schema{
@@ -88,9 +118,7 @@ func (g *Generator) Schema(name string) (*jsonschema.Schema, error) {
 		Const: name,
 	})
 
-	properties.Set("details", &jsonschema.Schema{
-		Ref: "#/$defs/" + data.Title,
-	})
+	properties.Set("details", details)
 
 	return &jsonschema.Schema{
 		Version:     jsonschema.Version,

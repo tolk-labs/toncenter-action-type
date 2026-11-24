@@ -136,6 +136,54 @@ func TestValidateOpcode(t *testing.T) {
 	}
 }
 
+func TestValidateJettonSwapVariants(t *testing.T) {
+	compiled := compileAction(t, actionTypeJettonSwap)
+
+	type swapCase struct {
+		dex    string
+		hasMin bool
+	}
+
+	tests := []swapCase{{dex: "stonfi_v2"}}
+	for _, dex := range jettonSwapProbeDexes {
+		tests = append(tests, swapCase{dex: dex, hasMin: true})
+	}
+
+	for _, test := range tests {
+		t.Run(test.dex, func(t *testing.T) {
+			action, err := parse.ParseRawAction(&models.RawAction{
+				Type:                   actionTypeJettonSwap,
+				JettonSwapDex:          &test.dex,
+				JettonSwapMinOutAmount: new("123"),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			value := jsonValue(t, action).(map[string]any)
+			if err := compiled.Validate(value); err != nil {
+				t.Fatalf("serialized swap was rejected: %v", err)
+			}
+
+			details := value["details"].(map[string]any)
+			if test.hasMin {
+				details["min_out_amount"] = nil
+				if err := compiled.Validate(value); err != nil {
+					t.Fatalf("null min_out_amount was rejected: %v", err)
+				}
+
+				delete(details, "min_out_amount")
+			} else {
+				details["min_out_amount"] = "123"
+			}
+
+			if err := compiled.Validate(value); err == nil {
+				t.Fatal("min_out_amount presence did not match dex")
+			}
+		})
+	}
+}
+
 func addCommonResources(t *testing.T, compiler *validator.Compiler, generator *Generator) {
 	t.Helper()
 

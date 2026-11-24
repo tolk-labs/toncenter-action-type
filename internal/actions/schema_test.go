@@ -58,7 +58,7 @@ func TestSchemaCallContract(t *testing.T) {
 }
 
 func TestSchemaNestedDetails(t *testing.T) {
-	schema, err := NewGenerator().Schema("jetton_swap")
+	schema, err := NewGenerator().Schema(actionTypeJettonSwap)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,11 +71,23 @@ func TestSchemaNestedDetails(t *testing.T) {
 	amount, _ := transfer.Properties.Get("amount")
 	assertSharedType(t, amount, "NullableString")
 
-	peers, _ := detailsSchema(t, schema).Properties.Get("peer_swaps")
-	assertNullable(t, peers, "array")
+	details, _ := schema.Properties.Get("details")
+	if details == nil || len(details.OneOf) != 2 {
+		t.Fatal("expected two jetton_swap details variants")
+	}
 
-	if ref := peers.AnyOf[0].Items.Ref; schema.Definitions[ref[len("#/$defs/"):]] == nil {
-		t.Fatalf("unresolved peer swap reference %q", ref)
+	for _, variant := range details.OneOf {
+		definition := schema.Definitions[strings.TrimPrefix(variant.Ref, "#/$defs/")]
+		if definition == nil {
+			t.Fatalf("unresolved details reference %q", variant.Ref)
+		}
+
+		peers, _ := definition.Properties.Get("peer_swaps")
+		assertNullable(t, peers, "array")
+
+		if ref := peers.AnyOf[0].Items.Ref; schema.Definitions[strings.TrimPrefix(ref, "#/$defs/")] == nil {
+			t.Fatalf("unresolved peer swap reference %q", ref)
+		}
 	}
 }
 
