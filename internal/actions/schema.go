@@ -2,16 +2,61 @@ package actions
 
 import (
 	"reflect"
-	"strings"
+	"slices"
 
 	"github.com/invopop/jsonschema"
 	"github.com/toncenter/ton-indexer/ton-index-go/index/models"
+)
+
+const (
+	CommonSchemaFilename      = "common.schema.json"
+	CommonTypesSchemaFilename = "common_types.schema.json"
 )
 
 // Generator builds Action schemas with a shared set of definitions.
 type Generator struct {
 	common      *jsonschema.Schema
 	commonTypes jsonschema.Definitions
+}
+
+// NewGenerator starts with the shared Action fields and their definitions.
+func NewGenerator() *Generator {
+	action := reflect.TypeFor[models.Action]()
+	base := newReflector().ReflectFromType(action)
+	definitions := base.Definitions
+
+	base.Properties.Delete("type")
+	base.Properties.Delete("details")
+
+	base.Required = slices.DeleteFunc(base.Required, func(name string) bool {
+		return name == "type" || name == "details"
+	})
+
+	// Concrete Action schemas add type and details and close the combined object
+	// with unevaluatedProperties, so the base itself must allow those additions.
+	base.AdditionalProperties = nil
+	base.Version = ""
+	base.Definitions = nil
+	base.Title = "ActionBase"
+
+	definitions[base.Title] = base
+
+	common := &jsonschema.Schema{
+		Version:     jsonschema.Version,
+		Title:       "ActionCommon",
+		Type:        "object",
+		Ref:         "#/$defs/ActionBase",
+		Definitions: definitions,
+	}
+
+	g := &Generator{
+		common:      common,
+		commonTypes: make(jsonschema.Definitions),
+	}
+
+	g.addNullability(base, action, definitions, make(map[*jsonschema.Schema]bool))
+
+	return g
 }
 
 // Schema describes a complete Action with its specific type and details.
@@ -59,6 +104,19 @@ func (g *Generator) Schema(name string) (*jsonschema.Schema, error) {
 	}, nil
 }
 
+// CommonSchema describes the shared Action fields.
+func (g *Generator) CommonSchema() *jsonschema.Schema {
+	return g.common
+}
+
+// CommonTypesSchema contains the shared types collected so far.
+func (g *Generator) CommonTypesSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{
+		Version:     jsonschema.Version,
+		Definitions: g.commonTypes,
+	}
+}
+
 func newReflector() *jsonschema.Reflector {
 	return &jsonschema.Reflector{
 		Anonymous:      true,
@@ -88,83 +146,5 @@ func jsonTypeSchema(t reflect.Type) *jsonschema.Schema {
 
 	default:
 		return nil
-	}
-}
-
-// invopop requires nullable tags, which the upstream models do not have.
-// Use shared nullable scalars and add null for other pointers, slices and maps.
-func (g *Generator) addNullability(schema *jsonschema.Schema, t reflect.Type, definitions jsonschema.Definitions, seen map[*jsonschema.Schema]bool) {
-	if schema == nil || seen[schema] {
-		return
-	}
-
-	seen[schema] = true
-
-	nullable := t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map
-
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-
-	if nullable {
-		if ref := g.nullableScalarRef(t, schema); ref != "" {
-			*schema = jsonschema.Schema{Ref: ref}
-
-			return
-		}
-
-		value := *schema
-		*schema = jsonschema.Schema{AnyOf: []*jsonschema.Schema{&value, {Type: "null"}}}
-		schema = &value
-	}
-
-	if schema.Ref != "" {
-		definition := definitions[strings.TrimPrefix(schema.Ref, "#/$defs/")]
-		g.addNullability(definition, t, definitions, seen)
-
-		return
-	}
-
-	switch t.Kind() {
-	case reflect.Struct:
-		g.addFieldNullability(schema, t, definitions, seen)
-
-	case reflect.Slice, reflect.Array:
-		g.addNullability(schema.Items, t.Elem(), definitions, seen)
-
-	case reflect.Map:
-		g.addNullability(schema.AdditionalProperties, t.Elem(), definitions, seen)
-	}
-}
-
-func (g *Generator) addFieldNullability(schema *jsonschema.Schema, t reflect.Type, definitions jsonschema.Definitions, seen map[*jsonschema.Schema]bool) {
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-
-	for field := range t.Fields() {
-		if !field.IsExported() {
-			continue
-		}
-
-		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-		if name == "-" {
-			continue
-		}
-
-		if field.Anonymous && name == "" {
-			g.addFieldNullability(schema, field.Type, definitions, seen)
-
-			continue
-		}
-
-		if name == "" {
-			name = field.Name
-		}
-
-		if schema.Properties != nil {
-			property, _ := schema.Properties.Get(name)
-			g.addNullability(property, field.Type, definitions, seen)
-		}
 	}
 }

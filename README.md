@@ -7,11 +7,9 @@
 
 - `main.go` — точка входа.
 - `internal/app/run.go` — аргументы командной строки и вывод.
-- `internal/actions/actions.go` — получение названий Actions из `ton-indexer`.
-- `internal/actions/details.go` — определение типа `details` через `ParseRawAction`.
-- `internal/actions/schema.go` — генерация JSON Schema через `invopop/jsonschema`.
-- `internal/actions/common.go` — общая оболочка `Action`.
-- `internal/actions/types.go` — общие служебные типы для nullable-примитивов.
+- `internal/actions/actions.go` — список Actions и определение типов `details` через `ParseRawAction`.
+- `internal/actions/schema.go` — `Generator`, его конструктор и сборка схем.
+- `internal/actions/nullable.go` — обработка `null` и ссылки на общие служебные типы.
 
 ## Требования
 
