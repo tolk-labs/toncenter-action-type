@@ -30,7 +30,8 @@ const testSchema = `{
 }`
 
 func TestRunLiveAndOffline(t *testing.T) {
-	var retryAttempts atomic.Int32
+	var rateLimitedAttempts atomic.Int32
+	var timeoutAttempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		name := q.Get("action_type")
@@ -50,19 +51,14 @@ func TestRunLiveAndOffline(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			w.Write([]byte(`{"error":"unsupported"}`))
 
-		case "retry":
-			switch retryAttempts.Add(1) {
-			case 1:
-				w.Header().Set("Retry-After", "0")
-				w.WriteHeader(http.StatusTooManyRequests)
-				return
+		case "rate_limited":
+			rateLimitedAttempts.Add(1)
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
 
-			case 2:
-				w.WriteHeader(http.StatusServiceUnavailable)
-				return
-			}
-
-			fallthrough
+		case "timeout":
+			timeoutAttempts.Add(1)
+			<-r.Context().Done()
 
 		case "valid":
 			w.Write([]byte(`{"actions":[{"action_id":"ok","trace_id":"trace","type":"` + name + `","details":{"transfer":{"amount":9007199254740993}}}]}`))
@@ -80,7 +76,9 @@ func TestRunLiveAndOffline(t *testing.T) {
 			t.Errorf("unexpected type: %q", name)
 		}
 	}))
-	cfg := testConfig(t, "empty", "error", "invalid", "retry", "valid", "wrong_type")
+	defer server.Close()
+
+	cfg := testConfig(t, "empty", "error", "invalid", "rate_limited", "timeout", "valid", "wrong_type")
 	cfg.Endpoint = server.URL
 	cfg.APIKey = "test-secret"
 	var output bytes.Buffer
@@ -89,17 +87,25 @@ func TestRunLiveAndOffline(t *testing.T) {
 	}
 
 	server.Close()
-	if got := retryAttempts.Load(); got != 3 {
-		t.Fatalf("got %d retry attempts, want 3", got)
+	if got := rateLimitedAttempts.Load(); got != 1 {
+		t.Fatalf("got %d attempts after HTTP 429, want 1", got)
+	}
+
+	if got := timeoutAttempts.Load(); got != 1 {
+		t.Fatalf("got %d attempts after a timeout, want 1", got)
 	}
 
 	report := readReport(t, cfg.OutputDir, "report.json")
-	if report.Summary != (Summary{CheckedTypes: 6, PassedTypes: 2, InvalidTypes: 2, EmptyTypes: 1, ErrorTypes: 1, Valid: 2, Invalid: 3}) {
+	if report.Summary != (Summary{CheckedTypes: 7, PassedTypes: 1, InvalidTypes: 2, EmptyTypes: 1, ErrorTypes: 3, Valid: 1, Invalid: 3}) {
 		t.Fatalf("unexpected summary: %+v", report.Summary)
 	}
 
-	if report.FinishedAt.IsZero() || report.TypeCount != 6 {
+	if report.FinishedAt.IsZero() || report.TypeCount != 7 {
 		t.Fatalf("incomplete report: %+v", report)
+	}
+
+	if result := report.Results[4]; result.Type != "timeout" || result.Status != "error" || !strings.Contains(result.Error, "context deadline exceeded") {
+		t.Fatalf("timeout was not reported: %+v", result)
 	}
 
 	invalid := report.Results[2]
@@ -157,6 +163,46 @@ func TestMalformedResponses(t *testing.T) {
 	}
 }
 
+func TestRunRetries(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		attempts int
+		wantErr  error
+	}{
+		{"limit reached", 2, ErrChecksFailed},
+		{"recovers", 3, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var attempts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch attempts.Add(1) {
+				case 1:
+					w.Header().Set("Retry-After", "0")
+					w.WriteHeader(http.StatusTooManyRequests)
+
+				case 2:
+					w.WriteHeader(http.StatusServiceUnavailable)
+
+				default:
+					w.Write([]byte(`{"actions":[{"action_id":"ok","type":"sample","details":{"transfer":{"amount":9007199254740993}}}]}`))
+				}
+			}))
+			defer server.Close()
+
+			cfg := testConfig(t, "sample")
+			cfg.Endpoint = server.URL
+			cfg.Attempts = test.attempts
+			if err := Run(context.Background(), cfg, &bytes.Buffer{}); !errors.Is(err, test.wantErr) {
+				t.Fatalf("got %v, want %v", err, test.wantErr)
+			}
+
+			if got := int(attempts.Load()); got != test.attempts {
+				t.Fatalf("got %d attempts, want %d", got, test.attempts)
+			}
+		})
+	}
+}
+
 func TestRunFullActionSchemas(t *testing.T) {
 	cfg := testConfig(t, "sample")
 	cfg.Offline = true
@@ -205,17 +251,16 @@ func TestRunFullActionSchemas(t *testing.T) {
 	}
 }
 
-func TestCancellationDuringRetry(t *testing.T) {
+func TestCancellationDuringRequest(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Retry-After", "60")
-		w.WriteHeader(http.StatusTooManyRequests)
 		cancel()
 	}))
 	defer server.Close()
 	cfg := testConfig(t, "sample")
 	cfg.Endpoint = server.URL
+	cfg.Attempts = 3
 	if err := Run(ctx, cfg, &bytes.Buffer{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v, want cancellation", err)
 	}
@@ -230,7 +275,13 @@ func TestRejectInvalidSetup(t *testing.T) {
 		}
 	}
 
-	cfg := testConfig(t)
+	cfg := testConfig(t, "sample")
+	cfg.Attempts = 0
+	if err := Run(context.Background(), cfg, &bytes.Buffer{}); err == nil {
+		t.Fatal("accepted zero attempts")
+	}
+
+	cfg = testConfig(t)
 	if err := Run(context.Background(), cfg, &bytes.Buffer{}); err == nil {
 		t.Fatal("accepted empty schema directory")
 	}
@@ -254,7 +305,14 @@ func testConfig(t *testing.T, names ...string) Config {
 		}
 	}
 
-	return Config{SchemaDir: dir, OutputDir: t.TempDir(), Endpoint: "http://127.0.0.1:1/actions", Limit: 100, Timeout: time.Second}
+	return Config{
+		SchemaDir: dir,
+		OutputDir: t.TempDir(),
+		Endpoint:  "http://127.0.0.1:1/actions",
+		Limit:     100,
+		Timeout:   time.Second,
+		Attempts:  1,
+	}
 }
 
 func readReport(t *testing.T, dir, name string) Report {

@@ -19,7 +19,8 @@ func main() {
 	flag.StringVar(&cfg.Endpoint, "url", "https://toncenter.com/api/v3/actions", "Toncenter actions endpoint")
 	flag.IntVar(&cfg.Limit, "limit", 100, "Maximum actions per type (1–1000, one page)")
 	flag.DurationVar(&cfg.Interval, "interval", 1100*time.Millisecond, "Minimum interval between API requests")
-	flag.DurationVar(&cfg.Timeout, "timeout", 5*time.Second, "Timeout for each API request")
+	flag.DurationVar(&cfg.Timeout, "timeout", 2*time.Second, "Timeout for each API request")
+	flag.IntVar(&cfg.Attempts, "attempts", 1, "Maximum request attempts per action type")
 	flag.BoolVar(&cfg.Offline, "offline", false, "Validate saved responses without calling the API")
 	flag.Parse()
 

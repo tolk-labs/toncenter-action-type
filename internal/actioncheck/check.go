@@ -27,6 +27,7 @@ type Config struct {
 	Limit     int
 	Interval  time.Duration
 	Timeout   time.Duration
+	Attempts  int
 	APIKey    string
 	Offline   bool
 }
@@ -85,6 +86,10 @@ func Run(ctx context.Context, cfg Config, output io.Writer) error {
 		return fmt.Errorf("interval must be nonnegative and timeout must be positive")
 	}
 
+	if cfg.Attempts < 1 {
+		return fmt.Errorf("attempts must be positive")
+	}
+
 	endpoint, err := url.Parse(cfg.Endpoint)
 	if err != nil || endpoint.Host == "" || (endpoint.Scheme != "https" && endpoint.Scheme != "http") {
 		return fmt.Errorf("invalid actions endpoint %q", cfg.Endpoint)
@@ -101,7 +106,11 @@ func Run(ctx context.Context, cfg Config, output io.Writer) error {
 
 	client := &apiClient{
 		httpClient: &http.Client{Timeout: cfg.Timeout},
-		endpoint:   endpoint, apiKey: cfg.APIKey, limit: cfg.Limit, interval: cfg.Interval,
+		endpoint:   endpoint,
+		apiKey:     cfg.APIKey,
+		limit:      cfg.Limit,
+		interval:   cfg.Interval,
+		attempts:   cfg.Attempts,
 	}
 
 	report := Report{
