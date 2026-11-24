@@ -19,12 +19,14 @@ func TestDetailsType(t *testing.T) {
 		{"multisig_approve", reflect.TypeFor[models.ActionDetailsMultisigApprove]()},
 		{"unknown", reflect.TypeFor[struct{}]()},
 	}
+
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			got, err := DetailsType(test.name)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if got != test.want {
 				t.Fatalf("got %v, want %v", got, test.want)
 			}

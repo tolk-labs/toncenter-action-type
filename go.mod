@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/invopop/jsonschema v0.14.0
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/toncenter/ton-indexer/ton-index-go v0.0.0
 )
 

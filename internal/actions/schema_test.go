@@ -3,6 +3,7 @@ package actions
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/invopop/jsonschema"
@@ -14,23 +15,27 @@ func TestSchemaTonTransfer(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	details := detailsSchema(t, schema)
+
 	for _, name := range []string{"source", "destination", "value", "comment", "encrypted"} {
-		if !slices.Contains(schema.Required, name) {
+		if !slices.Contains(details.Required, name) {
 			t.Errorf("%s must be required, even though it allows null", name)
 		}
 	}
 
-	if slices.Contains(schema.Required, "value_extra_currencies") {
+	if slices.Contains(details.Required, "value_extra_currencies") {
 		t.Error("omitempty field must not be required")
 	}
 
-	comment, _ := schema.Properties.Get("comment")
-	assertNullable(t, comment, "string")
+	for name, kind := range map[string]string{
+		"source": "string", "destination": "string",
+		"comment": "string", "value": "string", "encrypted": "boolean",
+	} {
+		property, _ := details.Properties.Get(name)
+		assertNullable(t, property, kind)
+	}
 
-	encrypted, _ := schema.Properties.Get("encrypted")
-	assertNullable(t, encrypted, "boolean")
-
-	extra, _ := schema.Properties.Get("value_extra_currencies")
+	extra, _ := details.Properties.Get("value_extra_currencies")
 	assertNullable(t, extra, "object")
 }
 
@@ -40,12 +45,13 @@ func TestSchemaCallContract(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(schema.Required) != 0 {
-		t.Fatalf("all fields have omitempty, got required %v", schema.Required)
+	details := detailsSchema(t, schema)
+	if len(details.Required) != 0 {
+		t.Fatalf("all details fields have omitempty, got required %v", details.Required)
 	}
 
-	opcode, _ := schema.Properties.Get("opcode")
-	assertNullable(t, opcode, "string") // OpcodeType is int64 in Go, but a string in JSON.
+	opcode, _ := details.Properties.Get("opcode")
+	assertNullable(t, opcode, "string")
 }
 
 func TestSchemaNestedDetails(t *testing.T) {
@@ -62,7 +68,7 @@ func TestSchemaNestedDetails(t *testing.T) {
 	amount, _ := transfer.Properties.Get("amount")
 	assertNullable(t, amount, "string")
 
-	peers, _ := schema.Properties.Get("peer_swaps")
+	peers, _ := detailsSchema(t, schema).Properties.Get("peer_swaps")
 	assertNullable(t, peers, "array")
 
 	if ref := peers.AnyOf[0].Items.Ref; schema.Definitions[ref[len("#/$defs/"):]] == nil {
@@ -78,19 +84,74 @@ func TestSchemaAllActions(t *testing.T) {
 				if err == nil || schema != nil {
 					t.Fatal("unsupported action must return an error and no schema")
 				}
+
 				return
 			}
+
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if schema.Type != "object" {
 				t.Fatalf("expected an object schema, got %q", schema.Type)
 			}
+
+			typeProperty, _ := schema.Properties.Get("type")
+			if typeProperty == nil || typeProperty.Const != name {
+				t.Fatalf("expected type const %q, got %+v", name, typeProperty)
+			}
+
+			if len(schema.AllOf) != 1 || schema.AllOf[0].Ref != CommonSchemaFilename+"#/$defs/ActionBase" {
+				t.Fatal("missing reference to shared Action base")
+			}
+
 			if _, err := json.Marshal(schema); err != nil {
 				t.Fatal(err)
 			}
 		})
 	}
+}
+
+func TestCommonSchema(t *testing.T) {
+	schema := CommonSchema()
+	base := schema.Definitions["ActionBase"]
+	if base == nil {
+		t.Fatal("missing ActionBase")
+	}
+
+	for _, name := range []string{"action_id", "trace_id", "start_lt", "end_lt", "transactions", "success", "finality"} {
+		if _, ok := base.Properties.Get(name); !ok || !slices.Contains(base.Required, name) {
+			t.Errorf("missing required common field %s", name)
+		}
+	}
+
+	for _, name := range []string{"type", "details", "ancestor_type"} {
+		if _, ok := base.Properties.Get(name); ok {
+			t.Errorf("%s must not appear in the base", name)
+		}
+	}
+
+	for _, name := range []string{"start_lt", "end_lt", "trace_end_lt", "finality"} {
+		property, _ := base.Properties.Get(name)
+		if property.Type != "string" {
+			t.Errorf("%s must be encoded as a string", name)
+		}
+	}
+}
+
+func detailsSchema(t *testing.T, schema *jsonschema.Schema) *jsonschema.Schema {
+	t.Helper()
+	property, ok := schema.Properties.Get("details")
+	if !ok {
+		t.Fatal("missing details property")
+	}
+
+	details := schema.Definitions[strings.TrimPrefix(property.Ref, "#/$defs/")]
+	if details == nil {
+		t.Fatalf("missing details definition %q", property.Ref)
+	}
+
+	return details
 }
 
 func assertNullable(t *testing.T, schema *jsonschema.Schema, kind string) {

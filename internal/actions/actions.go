@@ -11,6 +11,7 @@ import (
 func List() []string {
 	shortcuts := slices.Collect(maps.Keys(models.ActionTypeShortcuts))
 	actions := models.ExpandActionTypeShortcuts(shortcuts)
+
 	slices.Sort(actions)
 
 	return actions
