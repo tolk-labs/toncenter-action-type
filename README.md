@@ -111,6 +111,7 @@ go run . -output /path/to/schemas
 если в `RawAction` передать непустой `ExtraCurrencies`. Генератор берёт
 имя и обе формы `details` из ответа парсера. Схема требует непустой объект
 `extra_currencies` или `value_extra_currencies` в соответствующем варианте.
+В схемах `call_contract` и `ton_transfer` карта может быть пустой или `null`.
 
 ## Сборка
 

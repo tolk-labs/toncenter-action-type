@@ -19,25 +19,31 @@ const (
 type Generator struct {
 	common      *jsonschema.Schema
 	commonTypes jsonschema.Definitions
-	derived     map[string][]detailsVariant
+	currencies  currencyTransfers
 }
 
 // NewGenerator starts with the shared Action fields and their definitions.
 func NewGenerator() (*Generator, error) {
-	derived, err := derivedDetailsVariants()
+	currencies, err := discoverCurrencyTransfers()
 	if err != nil {
 		return nil, err
 	}
 
 	action := reflect.TypeFor[models.Action]()
-	base := newReflector().ReflectFromType(action)
+	reflector := newReflector()
+	// The parser attaches RawAction only to unsupported responses.
+	reflector.IgnoredTypes = []any{models.RawAction{}}
+	base := reflector.ReflectFromType(action)
 	definitions := base.Definitions
 
-	base.Properties.Delete("type")
-	base.Properties.Delete("details")
+	excluded := []string{"type", "details", "raw_action"}
+	for _, name := range excluded {
+		base.Properties.Delete(name)
+	}
+	delete(definitions, reflect.TypeFor[models.RawAction]().Name())
 
 	base.Required = slices.DeleteFunc(base.Required, func(name string) bool {
-		return name == "type" || name == "details"
+		return slices.Contains(excluded, name)
 	})
 
 	// Concrete Action schemas add type and details and close the combined object
@@ -60,7 +66,7 @@ func NewGenerator() (*Generator, error) {
 	g := &Generator{
 		common:      common,
 		commonTypes: make(jsonschema.Definitions),
-		derived:     derived,
+		currencies:  currencies,
 	}
 
 	g.addNullability(base, action, definitions, make(map[*jsonschema.Schema]bool), false)
@@ -71,7 +77,7 @@ func NewGenerator() (*Generator, error) {
 // List returns the action types to generate, including derived response types.
 func (g *Generator) List() []string {
 	names := baseActionTypes()
-	for name := range g.derived {
+	for name := range g.currencies.derived {
 		if !slices.Contains(names, name) {
 			names = append(names, name)
 		}
@@ -84,7 +90,7 @@ func (g *Generator) List() []string {
 
 // Schema describes a complete Action with its specific type and details.
 func (g *Generator) Schema(name string) (*jsonschema.Schema, error) {
-	variants := g.derived[name]
+	variants := g.currencies.derived[name]
 	if variants == nil {
 		var err error
 		variants, err = detailsVariants(name)
@@ -128,19 +134,8 @@ func (g *Generator) Schema(name string) (*jsonschema.Schema, error) {
 			}
 		}
 
-		if name := variant.currencyMap; name != "" {
-			currencies, ok := data.Properties.Get(name)
-			if !ok || len(currencies.AnyOf) != 2 || currencies.AnyOf[0].Type != "object" {
-				return nil, fmt.Errorf("expected nullable map %s in %s", name, data.Title)
-			}
-
-			currencies = currencies.AnyOf[0]
-			currencies.MinProperties = new(uint64(1))
-			data.Properties.Set(name, currencies)
-
-			if !slices.Contains(data.Required, name) {
-				data.Required = append(data.Required, name)
-			}
+		if err := g.constrainCurrencies(data, name, variant); err != nil {
+			return nil, err
 		}
 
 		definitions[data.Title] = data
@@ -170,6 +165,37 @@ func (g *Generator) Schema(name string) (*jsonschema.Schema, error) {
 		Definitions: definitions,
 		Extras:      map[string]any{"unevaluatedProperties": false},
 	}, nil
+}
+
+func (g *Generator) constrainCurrencies(schema *jsonschema.Schema, actionType string, variant detailsVariant) error {
+	property := variant.currencyMap
+	requiresCurrencies := property != ""
+	if !requiresCurrencies {
+		property = g.currencies.emptyMaps[actionType]
+	}
+	if property == "" {
+		return nil
+	}
+
+	currencies, ok := schema.Properties.Get(property)
+	if !ok || len(currencies.AnyOf) != 2 || currencies.AnyOf[0].Type != "object" {
+		return fmt.Errorf("expected nullable map %s in %s", property, schema.Title)
+	}
+
+	nonNullMap := currencies.AnyOf[0]
+	if !requiresCurrencies {
+		nonNullMap.MaxProperties = new(uint64(0))
+
+		return nil
+	}
+
+	nonNullMap.MinProperties = new(uint64(1))
+	schema.Properties.Set(property, nonNullMap)
+	if !slices.Contains(schema.Required, property) {
+		schema.Required = append(schema.Required, property)
+	}
+
+	return nil
 }
 
 // CommonSchema describes the shared Action fields.

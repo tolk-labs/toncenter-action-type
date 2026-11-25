@@ -34,14 +34,19 @@ type detailsVariant struct {
 	currencyMap string
 }
 
+type currencyTransfers struct {
+	derived   map[string][]detailsVariant
+	emptyMaps map[string]string
+}
+
 // DerivedActionTypes returns response types emitted from other raw action types.
 func DerivedActionTypes() ([]string, error) {
-	variants, err := derivedDetailsVariants()
+	transfers, err := discoverCurrencyTransfers()
 	if err != nil {
 		return nil, err
 	}
 
-	return slices.Sorted(maps.Keys(variants)), nil
+	return slices.Sorted(maps.Keys(transfers.derived)), nil
 }
 
 func extraCurrencyInputs() []models.RawAction {
@@ -53,13 +58,16 @@ func extraCurrencyInputs() []models.RawAction {
 	}
 }
 
-func derivedDetailsVariants() (map[string][]detailsVariant, error) {
-	variants := make(map[string][]detailsVariant)
+func discoverCurrencyTransfers() (currencyTransfers, error) {
+	transfers := currencyTransfers{
+		derived:   make(map[string][]detailsVariant),
+		emptyMaps: make(map[string]string),
+	}
 
 	for _, raw := range extraCurrencyInputs() {
 		name, model, err := parseDetails(&raw)
 		if err != nil {
-			return nil, fmt.Errorf("extra currencies for %s: %w", raw.Type, err)
+			return currencyTransfers{}, fmt.Errorf("extra currencies for %s: %w", raw.Type, err)
 		}
 
 		if name == raw.Type {
@@ -68,7 +76,7 @@ func derivedDetailsVariants() (map[string][]detailsVariant, error) {
 
 		field, ok := model.FieldByName("ExtraCurrencies")
 		if !ok {
-			return nil, fmt.Errorf("%s: missing ExtraCurrencies field", model)
+			return currencyTransfers{}, fmt.Errorf("%s: missing ExtraCurrencies field", model)
 		}
 
 		property, _, _ := strings.Cut(field.Tag.Get("json"), ",")
@@ -76,10 +84,11 @@ func derivedDetailsVariants() (map[string][]detailsVariant, error) {
 			property = field.Name
 		}
 
-		variants[name] = append(variants[name], detailsVariant{model: model, currencyMap: property})
+		transfers.derived[name] = append(transfers.derived[name], detailsVariant{model: model, currencyMap: property})
+		transfers.emptyMaps[raw.Type] = property
 	}
 
-	return variants, nil
+	return transfers, nil
 }
 
 func detailsVariants(name string) ([]detailsVariant, error) {

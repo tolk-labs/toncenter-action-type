@@ -93,6 +93,9 @@ func TestValidateActionFields(t *testing.T) {
 		{"numeric lt", func(v map[string]any) { v["start_lt"] = 42 }},
 		{"numeric finality", func(v map[string]any) { v["finality"] = 1 }},
 		{"extra field", func(v map[string]any) { v["unexpected"] = true }},
+		{"raw_action on a supported type", func(v map[string]any) {
+			v["raw_action"] = jsonValue(t, &models.RawAction{Type: "unsupported"})
+		}},
 		{"wrong details type", func(v map[string]any) { v["details"].(map[string]any)["comment"] = true }},
 	}
 
@@ -210,6 +213,24 @@ func TestValidateExtraCurrencyTransferVariants(t *testing.T) {
 			value := jsonValue(t, action).(map[string]any)
 			if err := compiled.Validate(value); err != nil {
 				t.Fatalf("parsed extra currency transfer was rejected: %v", err)
+			}
+
+			base := compileAction(t, raw.Type)
+			value["type"] = raw.Type
+			if err := base.Validate(value); err == nil {
+				t.Errorf("accepted nonempty extra currencies with type %q", raw.Type)
+			}
+			value["type"] = name
+
+			for _, currencies := range []map[string]string{nil, {}} {
+				plain, err := parse.ParseRawAction(&models.RawAction{Type: raw.Type, ExtraCurrencies: currencies})
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if err := base.Validate(jsonValue(t, plain)); err != nil {
+					t.Fatalf("parsed action without extra currencies was rejected: %v", err)
+				}
 			}
 
 			details := value["details"].(map[string]any)
