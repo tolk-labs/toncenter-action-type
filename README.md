@@ -53,9 +53,11 @@ go run . -output /path/to/schemas
 Повторный запуск перезаписывает соответствующие файлы схем. В текущей
 версии создаются 95 файлов Actions, `common.schema.json` с общими полями
 и `common_types.schema.json` со служебными типами.
-`coffee_mev_protect_failed_swap` объявлен
-в списке типов, но не поддерживается парсером: он пропускается с сообщением
-в stderr. `unknown` поддерживается; его `details` — пустой объект.
+Из 95 имён после раскрытия `ActionTypeShortcuts` парсер поддерживает 94. Для
+`coffee_mev_protect_failed_swap` он попадает в ветку `default` и возвращает
+`raw_action` и ошибку в `details`. Генератор пропускает этот тип с сообщением
+в stderr. Ещё одна схема создаётся для имени ответа `extra_currency_transfer`.
+`unknown` поддерживается, его `details` — пустой объект.
 
 ## JSON Schema
 
@@ -109,11 +111,6 @@ go run . -output /path/to/schemas
 если в `RawAction` передать непустой `ExtraCurrencies`. Генератор берёт
 имя и обе формы `details` из ответа парсера. Схема требует непустой объект
 `extra_currencies` или `value_extra_currencies` в соответствующем варианте.
-
-## Следующий шаг
-
-Проверить генерацию TypeScript для `ton_transfer`, `jetton_swap`
-и `extra_currency_transfer`.
 
 ## Сборка
 

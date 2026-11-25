@@ -2,6 +2,7 @@ package actions
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -103,14 +104,19 @@ func TestSchemaNestedDetails(t *testing.T) {
 }
 
 func TestSchemaAllActions(t *testing.T) {
+	const unsupported = "coffee_mev_protect_failed_swap"
 	generator := testGenerator(t)
+	names := generator.List()
+	if !slices.Contains(names, unsupported) {
+		t.Fatalf("%s should still be listed by ton-indexer v1.3", unsupported)
+	}
 
-	for _, name := range generator.List() {
+	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			schema, err := generator.Schema(name)
-			if name == "coffee_mev_protect_failed_swap" {
-				if err == nil || schema != nil {
-					t.Fatal("unsupported action must return an error and no schema")
+			if name == unsupported {
+				if !errors.Is(err, ErrUnsupportedAction) || schema != nil {
+					t.Fatalf("got schema %v and error %v, want no schema and ErrUnsupportedAction", schema, err)
 				}
 
 				return
