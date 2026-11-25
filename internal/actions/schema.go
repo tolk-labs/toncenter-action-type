@@ -63,7 +63,7 @@ func NewGenerator() (*Generator, error) {
 		derived:     derived,
 	}
 
-	g.addNullability(base, action, definitions, make(map[*jsonschema.Schema]bool))
+	g.addNullability(base, action, definitions, make(map[*jsonschema.Schema]bool), false)
 
 	return g, nil
 }
@@ -104,7 +104,7 @@ func (g *Generator) Schema(name string) (*jsonschema.Schema, error) {
 
 	for _, variant := range variants {
 		data := reflector.ReflectFromType(variant.model)
-		g.addNullability(data, variant.model, data.Definitions, make(map[*jsonschema.Schema]bool))
+		g.addNullability(data, variant.model, data.Definitions, make(map[*jsonschema.Schema]bool), false)
 		maps.Copy(definitions, data.Definitions)
 
 		data.Definitions = nil

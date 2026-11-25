@@ -65,7 +65,7 @@ func TestSchemaCallContract(t *testing.T) {
 	}
 
 	opcode, _ := details.Properties.Get("opcode")
-	assertSharedType(t, opcode, "NullableOpcodeType")
+	assertSharedType(t, opcode, "OpcodeType")
 }
 
 func TestSchemaNestedDetails(t *testing.T) {

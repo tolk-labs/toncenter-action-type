@@ -2,6 +2,7 @@ package actions
 
 import (
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -10,27 +11,25 @@ import (
 )
 
 // invopop requires nullable tags, which the upstream models do not have.
-// Use shared nullable scalars and add null for other pointers, slices and maps.
-func (g *Generator) addNullability(schema *jsonschema.Schema, t reflect.Type, definitions jsonschema.Definitions, seen map[*jsonschema.Schema]bool) {
+// Add null where the Go value can encode it and collect shared scalar schemas.
+func (g *Generator) addNullability(schema *jsonschema.Schema, t reflect.Type, definitions jsonschema.Definitions, seen map[*jsonschema.Schema]bool, nullable bool) {
 	if schema == nil || seen[schema] {
 		return
 	}
 
 	seen[schema] = true
 
-	nullable := t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map
-
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 
+	if ref := g.sharedScalarRef(t, schema, nullable); ref != "" {
+		*schema = jsonschema.Schema{Ref: ref}
+
+		return
+	}
+
 	if nullable {
-		if ref := g.nullableScalarRef(t, schema); ref != "" {
-			*schema = jsonschema.Schema{Ref: ref}
-
-			return
-		}
-
 		value := *schema
 		*schema = jsonschema.Schema{AnyOf: []*jsonschema.Schema{&value, {Type: "null"}}}
 		schema = &value
@@ -38,7 +37,8 @@ func (g *Generator) addNullability(schema *jsonschema.Schema, t reflect.Type, de
 
 	if schema.Ref != "" {
 		definition := definitions[strings.TrimPrefix(schema.Ref, "#/$defs/")]
-		g.addNullability(definition, t, definitions, seen)
+		// Nullability belongs to the field or item using the definition.
+		g.addNullability(definition, t, definitions, seen, false)
 
 		return
 	}
@@ -48,10 +48,12 @@ func (g *Generator) addNullability(schema *jsonschema.Schema, t reflect.Type, de
 		g.addFieldNullability(schema, t, definitions, seen)
 
 	case reflect.Slice, reflect.Array:
-		g.addNullability(schema.Items, t.Elem(), definitions, seen)
+		element := t.Elem()
+		g.addNullability(schema.Items, element, definitions, seen, encodesNilAsNull(element))
 
 	case reflect.Map:
-		g.addNullability(schema.AdditionalProperties, t.Elem(), definitions, seen)
+		element := t.Elem()
+		g.addNullability(schema.AdditionalProperties, element, definitions, seen, encodesNilAsNull(element))
 	}
 }
 
@@ -65,7 +67,7 @@ func (g *Generator) addFieldNullability(schema *jsonschema.Schema, t reflect.Typ
 			continue
 		}
 
-		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		name, options, _ := strings.Cut(field.Tag.Get("json"), ",")
 		if name == "-" {
 			continue
 		}
@@ -82,13 +84,30 @@ func (g *Generator) addFieldNullability(schema *jsonschema.Schema, t reflect.Typ
 
 		if schema.Properties != nil {
 			property, _ := schema.Properties.Get(name)
-			g.addNullability(property, field.Type, definitions, seen)
+			nullable := encodesNilAsNull(field.Type)
+			if slices.Contains(strings.Split(options, ","), "omitempty") {
+				// A nil outer value is omitted. A non-nil pointer can still
+				// point to a nil map, slice, or pointer.
+				nullable = field.Type.Kind() == reflect.Pointer && encodesNilAsNull(field.Type.Elem())
+			}
+
+			g.addNullability(property, field.Type, definitions, seen, nullable)
 		}
 	}
 }
 
-func (g *Generator) nullableScalarRef(t reflect.Type, schema *jsonschema.Schema) string {
+func encodesNilAsNull(t reflect.Type) bool {
+	return t.Kind() == reflect.Pointer || t.Kind() == reflect.Map || t.Kind() == reflect.Slice
+}
+
+func (g *Generator) sharedScalarRef(t reflect.Type, schema *jsonschema.Schema, nullable bool) string {
 	kind := schema.Type
+	// Acton accepts numeric opcodes in action details and messages.
+	opcode := t == reflect.TypeFor[models.OpcodeType]() && kind == "string"
+	if !nullable && !opcode {
+		return ""
+	}
+
 	switch kind {
 	case "string", "boolean", "integer", "number":
 	default:
@@ -106,16 +125,17 @@ func (g *Generator) nullableScalarRef(t reflect.Type, schema *jsonschema.Schema)
 	}
 
 	values := []*jsonschema.Schema{{Type: kind}}
-
-	// Acton accepts numeric opcodes in action details and messages.
-	if t == reflect.TypeFor[models.OpcodeType]() && kind == "string" {
+	if opcode {
 		values = append(values, &jsonschema.Schema{Type: "integer"})
 	}
 
-	definition := &jsonschema.Schema{AnyOf: append(values, &jsonschema.Schema{Type: "null"})}
+	if nullable {
+		label = "Nullable" + label
+		values = append(values, &jsonschema.Schema{Type: "null"})
+	}
 
-	base := "Nullable" + label
-	name := base
+	definition := &jsonschema.Schema{AnyOf: values}
+	name := label
 
 	// A Go type name can match another definition with a different JSON shape.
 	for i := 2; ; i++ {
@@ -130,7 +150,7 @@ func (g *Generator) nullableScalarRef(t reflect.Type, schema *jsonschema.Schema)
 			break
 		}
 
-		name = base + strconv.Itoa(i)
+		name = label + strconv.Itoa(i)
 	}
 
 	return CommonTypesSchemaFilename + "#/$defs/" + name

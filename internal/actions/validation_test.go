@@ -85,7 +85,10 @@ func TestValidateActionFields(t *testing.T) {
 		edit func(map[string]any)
 	}{
 		{"missing common field", func(v map[string]any) { delete(v, "action_id") }},
+		{"missing nullable trace ID", func(v map[string]any) { delete(v, "trace_id") }},
 		{"non-null ID", func(v map[string]any) { v["action_id"] = nil }},
+		{"null parent gasless action", func(v map[string]any) { v["parent_gasless_action"] = nil }},
+		{"null accounts", func(v map[string]any) { v["accounts"] = nil }},
 		{"wrong action type", func(v map[string]any) { v["type"] = "jetton_transfer" }},
 		{"numeric lt", func(v map[string]any) { v["start_lt"] = 42 }},
 		{"numeric finality", func(v map[string]any) { v["finality"] = 1 }},
@@ -119,18 +122,23 @@ func TestValidateOpcode(t *testing.T) {
 				t.Fatalf("unexpected API opcode: %v", details["opcode"])
 			}
 
-			for _, opcode := range []any{nil, details["opcode"], 42, -1} {
+			for _, opcode := range []any{details["opcode"], 42, -1} {
 				details["opcode"] = opcode
 				if err := compiled.Validate(value); err != nil {
 					t.Errorf("opcode %v was rejected: %v", opcode, err)
 				}
 			}
 
-			for _, opcode := range []any{1.5, true} {
+			for _, opcode := range []any{nil, 1.5, true} {
 				details["opcode"] = opcode
 				if err := compiled.Validate(value); err == nil {
 					t.Errorf("invalid opcode %v was accepted", opcode)
 				}
+			}
+
+			delete(details, "opcode")
+			if err := compiled.Validate(value); err != nil {
+				t.Fatalf("omitted opcode was rejected: %v", err)
 			}
 		})
 	}

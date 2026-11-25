@@ -30,7 +30,7 @@ func TestSharedTypesPreserveEncodingAndConstraints(t *testing.T) {
 
 	model := reflect.TypeFor[fields]()
 	schema := newReflector().ReflectFromType(model)
-	generator.addNullability(schema, model, schema.Definitions, make(map[*jsonschema.Schema]bool))
+	generator.addNullability(schema, model, schema.Definitions, make(map[*jsonschema.Schema]bool), false)
 
 	for field, expected := range map[string]struct{ name, kind string }{
 		"integer": {"NullableInteger", "integer"},
