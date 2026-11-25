@@ -22,14 +22,20 @@ type apiClient struct {
 	lastStart  time.Time
 }
 
-func (c *apiClient) fetch(ctx context.Context, name string) ([]byte, error) {
+func (c *apiClient) fetch(ctx context.Context, name string, seqno int32, testnet bool) ([]byte, error) {
 	u := *c.endpoint
+	if testnet {
+		u = url.URL{Scheme: "https", Host: "testnet.toncenter.com", Path: "/api/v3/actions"}
+	}
 	query := u.Query()
 
 	query.Set("action_type", name)
 	query.Set("supported_action_types", name)
 	query.Set("limit", strconv.Itoa(c.limit))
 	query.Set("sort", "desc")
+	if seqno != 0 {
+		query.Set("mc_seqno", strconv.FormatInt(int64(seqno), 10))
+	}
 
 	u.RawQuery = query.Encode()
 

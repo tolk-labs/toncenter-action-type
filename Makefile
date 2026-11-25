@@ -18,10 +18,10 @@ test:
 	$(GO) test ./...
 
 test-live:
-	$(GO) run ./cmd/check-actions -limit 100
+	$(GO) run ./cmd/check-actions -known-blocks -limit 100 -timeout 8s
 
 test-saved:
-	$(GO) run ./cmd/check-actions -offline
+	$(GO) run ./cmd/check-actions -known-blocks -offline
 
 vet:
 	$(GO) vet ./...

@@ -38,6 +38,21 @@ func TestRunLiveAndOffline(t *testing.T) {
 		if q.Get("supported_action_types") != name || q.Get("limit") != "100" || q.Get("sort") != "desc" {
 			t.Errorf("unexpected query: %v", q)
 		}
+		seqno := q.Get("mc_seqno")
+		switch name {
+		case "valid":
+			if seqno != "123" && seqno != "456" {
+				t.Errorf("unexpected block for %s: %q", name, seqno)
+			}
+		case "wrong_type":
+			if seqno != "789" {
+				t.Errorf("unexpected block for %s: %q", name, seqno)
+			}
+		default:
+			if seqno != "" {
+				t.Errorf("unexpected block for %s: %q", name, seqno)
+			}
+		}
 
 		if r.Header.Get("X-API-Key") != "test-secret" {
 			t.Error("missing API key header")
@@ -81,6 +96,10 @@ func TestRunLiveAndOffline(t *testing.T) {
 	cfg := testConfig(t, "empty", "error", "invalid", "rate_limited", "timeout", "valid", "wrong_type")
 	cfg.Endpoint = server.URL
 	cfg.APIKey = "test-secret"
+	cfg.Blocks = map[string]BlockSet{
+		"valid":      {Seqnos: []int32{123, 456}},
+		"wrong_type": {Seqnos: []int32{789}},
+	}
 	var output bytes.Buffer
 	if err := Run(context.Background(), cfg, &output); !errors.Is(err, ErrChecksFailed) {
 		t.Fatalf("got %v, want failed checks", err)
@@ -96,7 +115,7 @@ func TestRunLiveAndOffline(t *testing.T) {
 	}
 
 	report := readReport(t, cfg.OutputDir, "report.json")
-	if report.Summary != (Summary{CheckedTypes: 7, PassedTypes: 1, InvalidTypes: 2, EmptyTypes: 1, ErrorTypes: 3, Valid: 1, Invalid: 3}) {
+	if report.Summary != (Summary{CheckedTypes: 7, PassedTypes: 1, InvalidTypes: 2, EmptyTypes: 1, ErrorTypes: 3, Valid: 2, Invalid: 3}) {
 		t.Fatalf("unexpected summary: %+v", report.Summary)
 	}
 
@@ -117,9 +136,18 @@ func TestRunLiveAndOffline(t *testing.T) {
 		t.Fatalf("unknown field was lost: %+v", invalid.Failures[1])
 	}
 
-	saved, err := os.ReadFile(filepath.Join(cfg.OutputDir, "valid.json"))
-	if err != nil || !bytes.Contains(saved, []byte("9007199254740993")) {
-		t.Fatalf("raw response not preserved: %s, %v", saved, err)
+	valid := report.Results[5]
+	if valid.Valid != 2 || len(valid.Blocks) != 2 || valid.Blocks[0].MCSeqno != 123 || valid.Blocks[1].MCSeqno != 456 {
+		t.Fatalf("block results were not reported: %+v", valid)
+	}
+	if wrongType := report.Results[6]; wrongType.Failures[0].MCSeqno != 789 {
+		t.Fatalf("failure block was not reported: %+v", wrongType)
+	}
+	for _, filename := range []string{"valid.123.json", "valid.456.json"} {
+		saved, err := os.ReadFile(filepath.Join(cfg.OutputDir, filename))
+		if err != nil || !bytes.Contains(saved, []byte("9007199254740993")) {
+			t.Fatalf("raw response %s not preserved: %s, %v", filename, saved, err)
+		}
 	}
 
 	cfg.Offline = true

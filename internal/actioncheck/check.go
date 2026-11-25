@@ -31,23 +31,39 @@ type Config struct {
 	Attempts  int
 	APIKey    string
 	Offline   bool
+	Blocks    map[string]BlockSet
+}
+
+type BlockSet struct {
+	Seqnos  []int32
+	Testnet bool
 }
 
 type Failure struct {
 	Index    int    `json:"index"`
+	MCSeqno  int32  `json:"mc_seqno,omitempty"`
 	ActionID string `json:"action_id,omitempty"`
 	TraceID  string `json:"trace_id,omitempty"`
 	Error    string `json:"error"`
 }
 
+type BlockResult struct {
+	MCSeqno int32  `json:"mc_seqno"`
+	Testnet bool   `json:"testnet,omitempty"`
+	Status  string `json:"status"`
+	Count   int    `json:"count"`
+	Error   string `json:"error,omitempty"`
+}
+
 type Result struct {
-	Type     string    `json:"type"`
-	Status   string    `json:"status"`
-	Count    int       `json:"count"`
-	Valid    int       `json:"valid"`
-	Invalid  int       `json:"invalid"`
-	Error    string    `json:"error,omitempty"`
-	Failures []Failure `json:"failures,omitempty"`
+	Type     string        `json:"type"`
+	Status   string        `json:"status"`
+	Count    int           `json:"count"`
+	Valid    int           `json:"valid"`
+	Invalid  int           `json:"invalid"`
+	Error    string        `json:"error,omitempty"`
+	Failures []Failure     `json:"failures,omitempty"`
+	Blocks   []BlockResult `json:"blocks,omitempty"`
 }
 
 type Summary struct {
@@ -76,7 +92,7 @@ type actionSchema struct {
 	schema *jsonschema.Schema
 }
 
-// Run checks one page per schema, preserving responses and reporting every type.
+// Run checks recent actions or one page per configured block, preserving responses.
 // Empty results and API errors fail the run without stopping the remaining checks.
 func Run(ctx context.Context, cfg Config, output io.Writer) error {
 	if cfg.Limit < 1 || cfg.Limit > 1000 {
@@ -148,24 +164,9 @@ func Run(ctx context.Context, cfg Config, output io.Writer) error {
 			return err
 		}
 
-		path := filepath.Join(cfg.OutputDir, entry.name+".json")
-		var data []byte
-		if cfg.Offline {
-			data, err = os.ReadFile(path)
-		} else {
-			data, err = client.fetch(ctx, entry.name)
-			if err == nil {
-				if err := os.WriteFile(path, data, 0o644); err != nil {
-					return fmt.Errorf("save %s response: %w", entry.name, err)
-				}
-			}
-		}
-
-		result := Result{Type: entry.name, Status: "error"}
+		result, err := checkType(ctx, cfg, client, entry)
 		if err != nil {
-			result.Error = err.Error()
-		} else {
-			result = validate(entry, data, cfg.Limit)
+			return err
 		}
 
 		report.Results = append(report.Results, result)
@@ -214,6 +215,83 @@ func Run(ctx context.Context, cfg Config, output io.Writer) error {
 	}
 
 	return nil
+}
+
+func checkType(ctx context.Context, cfg Config, client *apiClient, entry actionSchema) (Result, error) {
+	blocks := cfg.Blocks[entry.name]
+	if len(blocks.Seqnos) == 0 {
+		return checkPage(ctx, cfg, client, entry, 0, false)
+	}
+
+	result := Result{Type: entry.name, Status: "ok"}
+	for _, seqno := range blocks.Seqnos {
+		page, err := checkPage(ctx, cfg, client, entry, seqno, blocks.Testnet)
+		if err != nil {
+			return Result{}, err
+		}
+
+		result.Count += page.Count
+		result.Valid += page.Valid
+		result.Invalid += page.Invalid
+		for _, failure := range page.Failures {
+			failure.MCSeqno = seqno
+			result.Failures = append(result.Failures, failure)
+		}
+		result.Blocks = append(result.Blocks, BlockResult{
+			MCSeqno: seqno, Testnet: blocks.Testnet, Status: page.Status, Count: page.Count, Error: page.Error,
+		})
+
+		switch page.Status {
+		case "error":
+			result.Status = "error"
+			if result.Error == "" {
+				result.Error = fmt.Sprintf("mc_seqno %d: %s", seqno, page.Error)
+			}
+		case "invalid":
+			if result.Status != "error" {
+				result.Status = "invalid"
+			}
+		case "empty":
+			if result.Status == "ok" {
+				result.Status = "empty"
+			}
+		}
+
+		if ctx.Err() != nil {
+			break
+		}
+	}
+
+	return result, nil
+}
+
+func checkPage(ctx context.Context, cfg Config, client *apiClient, entry actionSchema, seqno int32, testnet bool) (Result, error) {
+	filename := entry.name + ".json"
+	if testnet {
+		filename = fmt.Sprintf("%s.testnet.%d.json", entry.name, seqno)
+	} else if seqno != 0 {
+		filename = fmt.Sprintf("%s.%d.json", entry.name, seqno)
+	}
+	path := filepath.Join(cfg.OutputDir, filename)
+
+	var data []byte
+	var err error
+	if cfg.Offline {
+		data, err = os.ReadFile(path)
+	} else {
+		data, err = client.fetch(ctx, entry.name, seqno, testnet)
+		if err == nil {
+			if err := os.WriteFile(path, data, 0o644); err != nil {
+				return Result{}, fmt.Errorf("save %s response: %w", filename, err)
+			}
+		}
+	}
+
+	if err != nil {
+		return Result{Type: entry.name, Status: "error", Error: err.Error()}, nil
+	}
+
+	return validate(entry, data, cfg.Limit), nil
 }
 
 func loadSchemas(dir string) ([]actionSchema, error) {
@@ -324,7 +402,9 @@ func validate(entry actionSchema, data []byte, limit int) Result {
 		if err != nil {
 			result.Status = "invalid"
 			result.Invalid++
-			result.Failures = append(result.Failures, Failure{i, action.ActionID, action.TraceID, err.Error()})
+			result.Failures = append(result.Failures, Failure{
+				Index: i, ActionID: action.ActionID, TraceID: action.TraceID, Error: err.Error(),
+			})
 		} else {
 			result.Valid++
 		}
