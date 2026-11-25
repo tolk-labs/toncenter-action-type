@@ -2,14 +2,15 @@
 
 GO ?= go
 BINARY := bin/toncenter-action-type
+GENERATOR := ./cmd/generate-actions
 
 .PHONY: build run fmt test test-live test-saved test-traces test-traces-saved vet check clean
 
 build:
-	$(GO) build -o $(BINARY) .
+	$(GO) build -o $(BINARY) $(GENERATOR)
 
 run:
-	$(GO) run .
+	$(GO) run $(GENERATOR)
 
 fmt:
 	$(GO) fmt ./...

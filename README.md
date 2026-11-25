@@ -5,7 +5,7 @@
 
 ## Структура
 
-- `main.go` — точка входа.
+- `cmd/generate-actions/main.go` — точка входа генератора.
 - `internal/app/run.go` — аргументы командной строки и вывод.
 - `internal/actions/actions.go` — список Actions и определение типов `details` через `ParseRawAction`.
 - `internal/actions/schema.go` — `Generator`, его конструктор и сборка схем.
@@ -29,7 +29,7 @@ make run
 Или напрямую:
 
 ```sh
-go run .
+go run ./cmd/generate-actions
 ```
 
 В каталоге `schemas/` создаются общие схемы и по одному файлу `<action>.schema.json`:
@@ -47,7 +47,7 @@ schemas/
 Другой каталог можно указать флагом `-output`:
 
 ```sh
-go run . -output /path/to/schemas
+go run ./cmd/generate-actions -output /path/to/schemas
 ```
 
 Повторный запуск перезаписывает соответствующие файлы схем. В текущей
