@@ -22,6 +22,36 @@ type apiClient struct {
 	lastStart  time.Time
 }
 
+const maxPageLimit = 1000
+
+func newAPIClient(cfg Config) (*apiClient, error) {
+	if cfg.Limit < 1 || cfg.Limit > maxPageLimit {
+		return nil, fmt.Errorf("limit must be between 1 and %d", maxPageLimit)
+	}
+
+	if cfg.Interval < 0 || cfg.Timeout <= 0 {
+		return nil, fmt.Errorf("interval must be nonnegative and timeout must be positive")
+	}
+
+	if cfg.Attempts < 1 {
+		return nil, fmt.Errorf("attempts must be positive")
+	}
+
+	endpoint, err := url.Parse(cfg.Endpoint)
+	if err != nil || endpoint.Host == "" || (endpoint.Scheme != "https" && endpoint.Scheme != "http") {
+		return nil, fmt.Errorf("invalid actions endpoint %q", cfg.Endpoint)
+	}
+
+	return &apiClient{
+		httpClient: &http.Client{Timeout: cfg.Timeout},
+		endpoint:   endpoint,
+		apiKey:     cfg.APIKey,
+		limit:      cfg.Limit,
+		interval:   cfg.Interval,
+		attempts:   cfg.Attempts,
+	}, nil
+}
+
 func (c *apiClient) fetch(ctx context.Context, name string, seqno int32, testnet bool) ([]byte, error) {
 	u := *c.endpoint
 	if testnet {
@@ -38,7 +68,29 @@ func (c *apiClient) fetch(ctx context.Context, name string, seqno int32, testnet
 	}
 
 	u.RawQuery = query.Encode()
+	return c.get(ctx, u)
+}
 
+func (c *apiClient) fetchTrace(ctx context.Context, traceID, cursor string, shortcuts []string) ([]byte, error) {
+	u := *c.endpoint
+	query := u.Query()
+	query.Set("trace_id", traceID)
+	query["supported_action_types"] = shortcuts
+	query.Set("include_accounts", "true")
+	query.Set("include_transactions", "true")
+	query.Set("limit", strconv.Itoa(c.limit))
+	query.Set("sort", "desc")
+	query.Del("offset")
+	query.Del("cursor")
+	if cursor != "" {
+		query.Set("cursor", cursor)
+	}
+
+	u.RawQuery = query.Encode()
+	return c.get(ctx, u)
+}
+
+func (c *apiClient) get(ctx context.Context, u url.URL) ([]byte, error) {
 	backoff := c.interval
 
 	for attempt := 1; ; attempt++ {

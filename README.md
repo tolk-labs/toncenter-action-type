@@ -191,6 +191,38 @@ go run ./cmd/check-actions -limit 100 -schemas schemas -output reports/actions
 go run ./cmd/check-actions -known-blocks -offline -output reports/actions
 ```
 
+### Проверка по трассам из ton-indexer
+
+После генерации схем запустите `make test-traces`. Команда читает `trace-id`
+из YAML-кейсов в `indexer/tests/test_cases/` и манифеста
+`ton-index-worker/ton-mch-engine/goldens/fixtures.json`. Путь к локальному
+`ton-indexer` можно задать флагом `-indexer`. На коммите `741102a` в обоих
+источниках 243 уникальные трассы.
+
+Команда запрашивает `/api/v3/actions` по каждой трассе, включая `accounts`
+и `transactions_full`, и проходит все страницы по `next_cursor`. Для каждого
+Action выбирается схема по возвращённому `type` и проверяется полный JSON.
+Кейсы служат источником идентификаторов трасс.
+
+Все страницы трассы сохраняются массивом в
+`reports/action-traces/responses/<trace-id>.json`. В `report.json` записываются
+кейсы каждой трассы, ошибки и число прошедших Actions по типам. Пустые ответы,
+отсутствующие схемы и ошибки дают ненулевой код выхода после проверки набора.
+Для повторной проверки сохранённых ответов используйте `make test-traces-saved`.
+Офлайн-отчёт записывается в `report-offline.json`.
+
+Для прогона одной группы, например DeDust swaps, используйте одинаковый
+`-group` при записи ответов и повторной проверке.
+
+```sh
+go run ./cmd/check-action-traces -group dedust-swaps
+go run ./cmd/check-action-traces -group dedust-swaps -offline
+```
+
+Команда использует `TONCENTER_API_KEY`, если переменная задана. По умолчанию
+между запросами проходит не менее 1,1 секунды. Полный прогон занимает несколько
+минут.
+
 Обычный `make check` работает без запросов к Toncenter.
 
 `make fmt` форматирует код, а `make clean` удаляет собранный бинарный файл.

@@ -3,7 +3,7 @@
 GO ?= go
 BINARY := bin/toncenter-action-type
 
-.PHONY: build run fmt test test-live test-saved vet check clean
+.PHONY: build run fmt test test-live test-saved test-traces test-traces-saved vet check clean
 
 build:
 	$(GO) build -o $(BINARY) .
@@ -22,6 +22,12 @@ test-live:
 
 test-saved:
 	$(GO) run ./cmd/check-actions -known-blocks -offline
+
+test-traces:
+	$(GO) run ./cmd/check-action-traces
+
+test-traces-saved:
+	$(GO) run ./cmd/check-action-traces -offline
 
 vet:
 	$(GO) vet ./...
