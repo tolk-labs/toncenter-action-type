@@ -71,6 +71,19 @@ func TestTraceFixturesLiveAndOffline(t *testing.T) {
 			!slices.Contains(q["supported_action_types"], "latest") || !slices.Contains(q["supported_action_types"], "tgbtc") {
 			t.Errorf("unexpected trace query: %v", q)
 		}
+		switch r.URL.Path {
+		case "/mainnet":
+			if q.Has("cursor") {
+				t.Errorf("unexpected cursor in Mainnet request: %v", q)
+			}
+			fmt.Fprint(w, `{"actions":[]}`)
+			return
+		case "/testnet":
+		default:
+			t.Errorf("unexpected endpoint: %q", r.URL.Path)
+			http.Error(w, "bad endpoint", http.StatusNotFound)
+			return
+		}
 		switch q.Get("cursor") {
 		case "":
 			fmt.Fprintf(w, `{"actions":[
@@ -92,13 +105,14 @@ func TestTraceFixturesLiveAndOffline(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	cfg.Endpoint = server.URL
+	cfg.Endpoint = server.URL + "/mainnet"
+	cfg.TestnetEndpoint = server.URL + "/testnet"
 	if err := RunTraces(t.Context(), cfg, &bytes.Buffer{}); !errors.Is(err, ErrChecksFailed) {
 		t.Fatalf("live: got %v, want failed checks", err)
 	}
 	server.Close()
-	if got := requests.Load(); got != 3 {
-		t.Fatalf("got %d requests, want three pages for one fixture", got)
+	if got := requests.Load(); got != 4 {
+		t.Fatalf("got %d requests, want one Mainnet page and three Testnet pages", got)
 	}
 
 	live := readTraceReport(t, cfg.OutputDir, "report.json")
@@ -107,8 +121,8 @@ func TestTraceFixturesLiveAndOffline(t *testing.T) {
 		t.Fatalf("unexpected live summary: %+v", live.Summary)
 	}
 	result := live.Results[0]
-	if result.Pages != 3 || !slices.Equal(result.Cases, []string{"payments / Golden case", "payments / YAML case"}) {
-		t.Fatalf("missing pages or fixture labels: %+v", result)
+	if !result.Testnet || result.Pages != 4 || !slices.Equal(result.Cases, []string{"payments / Golden case", "payments / YAML case"}) {
+		t.Fatalf("missing Testnet pages or fixture labels: %+v", result)
 	}
 	for i, want := range []struct {
 		index   int
@@ -122,6 +136,7 @@ func TestTraceFixturesLiveAndOffline(t *testing.T) {
 
 	cfg.Offline = true
 	cfg.Limit = 1
+	cfg.TestnetEndpoint = ""
 	if err := RunTraces(context.Background(), cfg, &bytes.Buffer{}); !errors.Is(err, ErrChecksFailed) {
 		t.Fatalf("offline: got %v, want failed checks", err)
 	}

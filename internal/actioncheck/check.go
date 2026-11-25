@@ -104,18 +104,28 @@ func Run(ctx context.Context, cfg Config, output io.Writer) error {
 		return err
 	}
 
-	if !cfg.Offline {
-		derivedTypes, err := actions.DerivedActionTypes()
-		if err != nil {
-			return err
+	derivedTypes, err := actions.DerivedActionTypes()
+	if err != nil {
+		return err
+	}
+	schemas = slices.DeleteFunc(schemas, func(entry actionSchema) bool {
+		if !slices.Contains(derivedTypes, entry.name) {
+			return false
 		}
-
-		schemas = slices.DeleteFunc(schemas, func(entry actionSchema) bool {
-			return slices.Contains(derivedTypes, entry.name)
-		})
-		if len(schemas) == 0 {
-			return fmt.Errorf("no schemas for directly queryable actions in %s", cfg.SchemaDir)
+		if !cfg.Offline {
+			return true
 		}
+		if len(cfg.Blocks[entry.name].Seqnos) > 0 {
+			return false
+		}
+		_, err := os.Lstat(filepath.Join(cfg.OutputDir, responseFilename(entry.name, 0, false)))
+		return errors.Is(err, os.ErrNotExist)
+	})
+	if len(schemas) == 0 {
+		if cfg.Offline {
+			return fmt.Errorf("no actions to check in %s", cfg.OutputDir)
+		}
+		return fmt.Errorf("no schemas for directly queryable actions in %s", cfg.SchemaDir)
 	}
 
 	if err := os.MkdirAll(cfg.OutputDir, 0o755); err != nil {
@@ -243,13 +253,18 @@ func checkType(ctx context.Context, cfg Config, client *apiClient, entry actionS
 	return result, nil
 }
 
-func checkPage(ctx context.Context, cfg Config, client *apiClient, entry actionSchema, seqno int32, testnet bool) (Result, error) {
-	filename := entry.name + ".json"
+func responseFilename(name string, seqno int32, testnet bool) string {
 	if testnet {
-		filename = fmt.Sprintf("%s.testnet.%d.json", entry.name, seqno)
-	} else if seqno != 0 {
-		filename = fmt.Sprintf("%s.%d.json", entry.name, seqno)
+		return fmt.Sprintf("%s.testnet.%d.json", name, seqno)
 	}
+	if seqno != 0 {
+		return fmt.Sprintf("%s.%d.json", name, seqno)
+	}
+	return name + ".json"
+}
+
+func checkPage(ctx context.Context, cfg Config, client *apiClient, entry actionSchema, seqno int32, testnet bool) (Result, error) {
+	filename := responseFilename(entry.name, seqno, testnet)
 	path := filepath.Join(cfg.OutputDir, filename)
 
 	var data []byte

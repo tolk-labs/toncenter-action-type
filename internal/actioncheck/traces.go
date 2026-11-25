@@ -3,9 +3,11 @@ package actioncheck
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,13 +18,15 @@ import (
 
 type TraceConfig struct {
 	Config
-	IndexerDir string
-	Group      string
+	IndexerDir      string
+	Group           string
+	TestnetEndpoint string
 }
 
 type traceResult struct {
 	traceFixture
 	Status      string         `json:"status"`
+	Testnet     bool           `json:"testnet,omitempty"`
 	Pages       int            `json:"pages"`
 	Valid       int            `json:"valid"`
 	Invalid     int            `json:"invalid"`
@@ -43,14 +47,24 @@ type traceSummary struct {
 }
 
 type traceReport struct {
-	StartedAt  time.Time     `json:"started_at"`
-	FinishedAt time.Time     `json:"finished_at,omitzero"`
-	Endpoint   string        `json:"endpoint"`
-	Offline    bool          `json:"offline"`
-	Group      string        `json:"group,omitempty"`
-	TraceCount int           `json:"trace_count"`
-	Summary    traceSummary  `json:"summary"`
-	Results    []traceResult `json:"results"`
+	StartedAt       time.Time     `json:"started_at"`
+	FinishedAt      time.Time     `json:"finished_at,omitzero"`
+	Endpoint        string        `json:"endpoint"`
+	TestnetEndpoint string        `json:"testnet_endpoint,omitempty"`
+	Offline         bool          `json:"offline"`
+	Group           string        `json:"group,omitempty"`
+	TraceCount      int           `json:"trace_count"`
+	Summary         traceSummary  `json:"summary"`
+	Results         []traceResult `json:"results"`
+}
+
+type traceChecker struct {
+	client       *apiClient
+	testnet      *url.URL
+	responsesDir string
+	offline      bool
+	shortcuts    []string
+	schemas      map[string]actionSchema
 }
 
 // RunTraces checks every Action returned for the selected ton-indexer traces.
@@ -58,6 +72,16 @@ func RunTraces(ctx context.Context, cfg TraceConfig, output io.Writer) error {
 	client, err := newAPIClient(cfg.Config)
 	if err != nil {
 		return err
+	}
+	if cfg.TestnetEndpoint == "" && cfg.Endpoint == DefaultActionsEndpoint {
+		cfg.TestnetEndpoint = testnetActionsEndpoint
+	}
+	var testnet *url.URL
+	if cfg.TestnetEndpoint != "" {
+		testnet, err = parseActionsEndpoint(cfg.TestnetEndpoint)
+		if err != nil {
+			return fmt.Errorf("testnet: %w", err)
+		}
 	}
 	fixtures, err := loadTraceFixtures(cfg.IndexerDir, cfg.Group)
 	if err != nil {
@@ -82,7 +106,7 @@ func RunTraces(ctx context.Context, cfg TraceConfig, output io.Writer) error {
 	}
 	reportPath := filepath.Join(cfg.OutputDir, reportName)
 	report := traceReport{
-		StartedAt: time.Now().UTC(), Endpoint: cfg.Endpoint, Offline: cfg.Offline,
+		StartedAt: time.Now().UTC(), Endpoint: cfg.Endpoint, TestnetEndpoint: cfg.TestnetEndpoint, Offline: cfg.Offline,
 		Group: cfg.Group, TraceCount: len(fixtures), Results: make([]traceResult, 0, len(fixtures)),
 		Summary: traceSummary{ValidByType: make(map[string]int)},
 	}
@@ -90,14 +114,16 @@ func RunTraces(ctx context.Context, cfg TraceConfig, output io.Writer) error {
 		return err
 	}
 
-	shortcuts := slices.Sorted(maps.Keys(models.ActionTypeShortcuts))
+	checker := traceChecker{
+		client: client, testnet: testnet, responsesDir: responsesDir, offline: cfg.Offline,
+		shortcuts: slices.Sorted(maps.Keys(models.ActionTypeShortcuts)), schemas: schemas,
+	}
 	for i, fixture := range fixtures {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		result := traceResult{traceFixture: fixture, ValidByType: make(map[string]int)}
-		path := filepath.Join(responsesDir, fixture.ID+".json")
-		err := checkTrace(ctx, client, cfg.Offline, path, shortcuts, schemas, &result)
+		err := checker.check(ctx, &result)
 		switch {
 		case err != nil:
 			result.Status, result.Error = "error", err.Error()
@@ -146,10 +172,32 @@ func RunTraces(ctx context.Context, cfg TraceConfig, output io.Writer) error {
 	return nil
 }
 
-func checkTrace(ctx context.Context, client *apiClient, offline bool, path string, shortcuts []string, schemas map[string]actionSchema, result *traceResult) error {
+func (c traceChecker) check(ctx context.Context, result *traceResult) error {
+	path := filepath.Join(c.responsesDir, result.ID+".json")
+	err := c.checkPages(ctx, c.client.endpoint, path, result)
+	if err != nil || result.Valid+result.Invalid > 0 {
+		return err
+	}
+
+	testnetPath := filepath.Join(c.responsesDir, result.ID+".testnet.json")
+	if c.offline {
+		if _, err := os.Lstat(testnetPath); errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+	} else if c.testnet == nil {
+		return nil
+	}
+	result.Testnet = true
+	if err := c.checkPages(ctx, c.testnet, testnetPath, result); err != nil {
+		return fmt.Errorf("testnet: %w", err)
+	}
+	return nil
+}
+
+func (c traceChecker) checkPages(ctx context.Context, endpoint *url.URL, path string, result *traceResult) error {
 	var responses []json.RawMessage
-	pageLimit := client.limit
-	if offline {
+	pageLimit := c.client.limit
+	if c.offline {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
@@ -168,14 +216,14 @@ func checkTrace(ctx context.Context, client *apiClient, offline bool, path strin
 		}
 
 		var data []byte
-		if offline {
+		if c.offline {
 			if i >= len(responses) {
 				return fmt.Errorf("missing saved page %d", i+1)
 			}
 			data = responses[i]
 		} else {
 			var err error
-			data, err = client.fetchTrace(ctx, result.ID, cursor, shortcuts)
+			data, err = c.client.fetchTrace(ctx, endpoint, result.ID, cursor, c.shortcuts)
 			if err != nil {
 				return fmt.Errorf("page %d: %w", i+1, err)
 			}
@@ -188,7 +236,7 @@ func checkTrace(ctx context.Context, client *apiClient, offline bool, path strin
 		}
 		result.Pages++
 		for _, raw := range page.Actions {
-			result.checkAction(raw, schemas)
+			result.checkAction(raw, c.schemas)
 		}
 
 		cursor = ""
@@ -198,7 +246,7 @@ func checkTrace(ctx context.Context, client *apiClient, offline bool, path strin
 			}
 		}
 		if cursor == "" {
-			if offline && i+1 != len(responses) {
+			if c.offline && i+1 != len(responses) {
 				return fmt.Errorf("unexpected pages after final saved page %d", i+1)
 			}
 			break
@@ -209,7 +257,7 @@ func checkTrace(ctx context.Context, client *apiClient, offline bool, path strin
 		seenCursors[cursor] = true
 	}
 
-	if offline {
+	if c.offline {
 		return nil
 	}
 	data, err := json.Marshal(responses)

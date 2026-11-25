@@ -22,7 +22,11 @@ type apiClient struct {
 	lastStart  time.Time
 }
 
-const maxPageLimit = 1000
+const (
+	DefaultActionsEndpoint = "https://toncenter.com/api/v3/actions"
+	testnetActionsEndpoint = "https://testnet.toncenter.com/api/v3/actions"
+	maxPageLimit           = 1000
+)
 
 func newAPIClient(cfg Config) (*apiClient, error) {
 	if cfg.Limit < 1 || cfg.Limit > maxPageLimit {
@@ -37,9 +41,9 @@ func newAPIClient(cfg Config) (*apiClient, error) {
 		return nil, fmt.Errorf("attempts must be positive")
 	}
 
-	endpoint, err := url.Parse(cfg.Endpoint)
-	if err != nil || endpoint.Host == "" || (endpoint.Scheme != "https" && endpoint.Scheme != "http") {
-		return nil, fmt.Errorf("invalid actions endpoint %q", cfg.Endpoint)
+	endpoint, err := parseActionsEndpoint(cfg.Endpoint)
+	if err != nil {
+		return nil, err
 	}
 
 	return &apiClient{
@@ -50,6 +54,14 @@ func newAPIClient(cfg Config) (*apiClient, error) {
 		interval:   cfg.Interval,
 		attempts:   cfg.Attempts,
 	}, nil
+}
+
+func parseActionsEndpoint(rawURL string) (*url.URL, error) {
+	endpoint, err := url.Parse(rawURL)
+	if err != nil || endpoint.Host == "" || (endpoint.Scheme != "https" && endpoint.Scheme != "http") {
+		return nil, fmt.Errorf("invalid actions endpoint %q", rawURL)
+	}
+	return endpoint, nil
 }
 
 func (c *apiClient) fetch(ctx context.Context, name string, seqno int32, testnet bool) ([]byte, error) {
@@ -71,8 +83,8 @@ func (c *apiClient) fetch(ctx context.Context, name string, seqno int32, testnet
 	return c.get(ctx, u)
 }
 
-func (c *apiClient) fetchTrace(ctx context.Context, traceID, cursor string, shortcuts []string) ([]byte, error) {
-	u := *c.endpoint
+func (c *apiClient) fetchTrace(ctx context.Context, endpoint *url.URL, traceID, cursor string, shortcuts []string) ([]byte, error) {
+	u := *endpoint
 	query := u.Query()
 	query.Set("trace_id", traceID)
 	query["supported_action_types"] = shortcuts

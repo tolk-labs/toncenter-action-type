@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -181,6 +182,35 @@ func TestRunSkipsDerivedActionFilters(t *testing.T) {
 	report := readReport(t, cfg.OutputDir, "report.json")
 	if report.TypeCount != 1 || report.Summary.Valid != 1 {
 		t.Fatalf("unexpected report: %+v", report)
+	}
+}
+
+func TestRunOfflineChecksDerivedActionWhenSaved(t *testing.T) {
+	cfg := testConfig(t, "sample", "extra_currency_transfer")
+	cfg.Offline = true
+	writeResponse := func(name, amount string) {
+		t.Helper()
+		data := fmt.Sprintf(`{"actions":[{"action_id":"id","type":%q,"details":{"transfer":{"amount":%s}}}]}`, name, amount)
+		if err := os.WriteFile(filepath.Join(cfg.OutputDir, name+".json"), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeResponse("sample", "9007199254740993")
+	if err := Run(t.Context(), cfg, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	report := readReport(t, cfg.OutputDir, "report-offline.json")
+	if report.TypeCount != 1 || report.Summary.Valid != 1 {
+		t.Fatalf("unexpected report with only directly queryable snapshots: %+v", report)
+	}
+
+	writeResponse("extra_currency_transfer", "9007199254740992")
+	if err := Run(t.Context(), cfg, &bytes.Buffer{}); !errors.Is(err, ErrChecksFailed) {
+		t.Fatalf("got %v, want failed checks for invalid extra currency response", err)
+	}
+	report = readReport(t, cfg.OutputDir, "report-offline.json")
+	if report.TypeCount != 2 || report.Summary.Valid != 1 || report.Summary.Invalid != 1 {
+		t.Fatalf("unexpected report with a saved derived action: %+v", report)
 	}
 }
 

@@ -93,7 +93,9 @@ go run ./cmd/generate-actions -output /path/to/schemas
 Поле с адресом выглядит так:
 
 ```json
-"source": { "$ref": "common_types.schema.json#/$defs/NullableAccountAddress" }
+"source": {
+  "$ref": "common_types.schema.json#/$defs/NullableAccountAddress"
+}
 ```
 
 Определения используют уже выведенный JSON-тип. `OpcodeType` и
@@ -181,6 +183,7 @@ make test-saved
 ```
 
 Её отчёт записывается отдельно в `reports/actions/report-offline.json`.
+`extra_currency_transfer` включается в проверку, если сохранён его ответ.
 
 Параметры можно изменить напрямую:
 
@@ -198,14 +201,18 @@ go run ./cmd/check-actions -known-blocks -offline -output reports/actions
 источниках 243 уникальные трассы.
 
 Команда запрашивает `/api/v3/actions` по каждой трассе, включая `accounts`
-и `transactions_full`, и проходит все страницы по `next_cursor`. Для каждого
-Action выбирается схема по возвращённому `type` и проверяется полный JSON.
-Кейсы служат источником идентификаторов трасс.
+и `transactions_full`, и проходит все страницы по `next_cursor`. Если в
+Mainnet Actions для трассы нет, команда повторяет запрос в Testnet. Для
+пользовательского `-url` адрес Testnet можно задать через `-testnet-url`.
+Для каждого Action выбирается схема по возвращённому `type` и проверяется
+полный JSON. Кейсы служат источником идентификаторов трасс.
 
 Все страницы трассы сохраняются массивом в
-`reports/action-traces/responses/<trace-id>.json`. В `report.json` записываются
-кейсы каждой трассы, ошибки и число прошедших Actions по типам. Пустые ответы,
-отсутствующие схемы и ошибки дают ненулевой код выхода после проверки набора.
+`reports/action-traces/responses/<trace-id>.json`. Страницы Testnet сохраняются
+отдельно в `<trace-id>.testnet.json`. В `report.json` записываются кейсы каждой
+трассы, ошибки и число прошедших Actions по типам. Если Actions для трассы нет
+в обеих сетях, отчёт ставит статус `empty`. Этот статус, отсутствующие схемы
+и ошибки дают ненулевой код выхода после проверки набора.
 Для повторной проверки сохранённых ответов используйте `make test-traces-saved`.
 Офлайн-отчёт записывается в `report-offline.json`.
 
