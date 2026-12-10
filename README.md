@@ -50,9 +50,9 @@ go run ./cmd/generate-actions -output /path/to/schemas
 ```
 
 Повторный запуск перезаписывает соответствующие файлы схем. В текущей
-версии создаются 95 файлов Actions, `common.schema.json` с общими полями
+версии создаются 96 файлов Actions, `common.schema.json` с общими полями
 и `common_types.schema.json` со служебными типами.
-Из 95 имён после раскрытия `ActionTypeShortcuts` парсер поддерживает 94. Для
+Из 96 имён после раскрытия `ActionTypeShortcuts` парсер поддерживает 95. Для
 `coffee_mev_protect_failed_swap` он попадает в ветку `default` и возвращает
 `raw_action` и ошибку в `details`. Генератор пропускает этот тип с сообщением
 в stderr. Ещё одна схема создаётся для имени ответа `extra_currency_transfer`.
@@ -98,7 +98,7 @@ go run ./cmd/generate-actions -output /path/to/schemas
 ```
 
 Определения используют уже выведенный JSON-тип. `OpcodeType` и
-`NullableOpcodeType` принимают целые числа для совместимости с Acton.
+`NullableOpcodeType` принимают целые числа.
 Сервер v1.3 сериализует `OpcodeType` в hex-строку. У контейнеров, полей
 с ограничениями и остальных скаляров без `null` остаются свои схемы.
 
@@ -130,6 +130,16 @@ make check
 ```
 
 Для отдельных проверок: `make test` и `make vet`.
+
+### CI
+
+```sh
+make deps
+make build
+make test
+make vet
+make fmt-check
+```
 
 ### Проверка на реальных Actions
 

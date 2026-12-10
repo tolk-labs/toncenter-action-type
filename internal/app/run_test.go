@@ -20,8 +20,8 @@ func TestGenerateSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(files) != 97 {
-		t.Fatalf("got %d files, want 95 action schemas and two common schemas", len(files))
+	if len(files) != 98 {
+		t.Fatalf("got %d files, want 96 action schemas and two common schemas", len(files))
 	}
 
 	for _, file := range files {

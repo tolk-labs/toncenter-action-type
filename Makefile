@@ -7,7 +7,7 @@ GENERATOR := ./cmd/generate-actions
 TON_INDEXER := .deps/ton-indexer
 TON_INDEXER_BRANCH := v1.3
 
-.PHONY: deps build run fmt test test-live test-saved test-traces test-traces-saved vet check clean
+.PHONY: deps build run fmt fmt-check test test-live test-saved test-traces test-traces-saved vet check clean
 
 deps: $(TON_INDEXER)/ton-index-go/go.mod
 
@@ -24,6 +24,9 @@ run:
 
 fmt:
 	$(GO) fmt ./...
+
+fmt-check: fmt
+	git diff --exit-code -- '*.go'
 
 test:
 	$(GO) test ./...
