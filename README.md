@@ -141,6 +141,15 @@ make vet
 make fmt-check
 ```
 
+### Долгие проверки
+
+```sh
+make deps
+make run
+make test-live
+make test-traces
+```
+
 ### Проверка на реальных Actions
 
 Сначала сгенерируйте схемы (`make run`), затем запустите:
