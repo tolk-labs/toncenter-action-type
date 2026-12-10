@@ -12,12 +12,14 @@ import (
 	"github.com/toncenter/ton-indexer/ton-index-go/index/parse"
 )
 
-const actionTypeJettonSwap = "jetton_swap"
-
 var ErrUnsupportedAction = errors.New("unsupported action type")
 
-// Candidate inputs for ParseRawAction, which selects the actual details model.
 var jettonSwapProbeDexes = [...]string{"tonco", "dedust_v2"}
+
+// Action-specific probes for additional details models.
+var actionVariantProbes = map[string]func(reflect.Type) ([]detailsVariant, error){
+	"jetton_swap": jettonSwapVariants,
+}
 
 func baseActionTypes() []string {
 	shortcuts := slices.Collect(maps.Keys(models.ActionTypeShortcuts))
@@ -97,13 +99,17 @@ func detailsVariants(name string) ([]detailsVariant, error) {
 		return nil, err
 	}
 
-	variants := []detailsVariant{{model: base}}
-	if name != actionTypeJettonSwap {
-		return variants, nil
+	if probe := actionVariantProbes[name]; probe != nil {
+		return probe(base)
 	}
 
+	return []detailsVariant{{model: base}}, nil
+}
+
+func jettonSwapVariants(base reflect.Type) ([]detailsVariant, error) {
+	variants := []detailsVariant{{model: base}}
 	for _, dex := range jettonSwapProbeDexes {
-		_, model, err := parseDetails(&models.RawAction{Type: name, JettonSwapDex: &dex})
+		_, model, err := parseDetails(&models.RawAction{Type: "jetton_swap", JettonSwapDex: &dex})
 		if err != nil {
 			return nil, fmt.Errorf("dex %s: %w", dex, err)
 		}

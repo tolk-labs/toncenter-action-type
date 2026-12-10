@@ -70,7 +70,7 @@ func TestSchemaCallContract(t *testing.T) {
 }
 
 func TestSchemaNestedDetails(t *testing.T) {
-	schema, err := testGenerator(t).Schema(actionTypeJettonSwap)
+	schema, err := testGenerator(t).Schema("jetton_swap")
 	if err != nil {
 		t.Fatal(err)
 	}

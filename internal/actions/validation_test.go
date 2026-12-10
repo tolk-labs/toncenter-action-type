@@ -148,22 +148,23 @@ func TestValidateOpcode(t *testing.T) {
 }
 
 func TestValidateJettonSwapVariants(t *testing.T) {
-	compiled := compileAction(t, actionTypeJettonSwap)
+	compiled := compileAction(t, "jetton_swap")
 
 	type swapCase struct {
 		dex    string
 		hasMin bool
 	}
 
-	tests := []swapCase{{dex: "stonfi_v2"}}
-	for _, dex := range jettonSwapProbeDexes {
-		tests = append(tests, swapCase{dex: dex, hasMin: true})
+	tests := []swapCase{
+		{dex: "stonfi_v2"},
+		{dex: "tonco", hasMin: true},
+		{dex: "dedust_v2", hasMin: true},
 	}
 
 	for _, test := range tests {
 		t.Run(test.dex, func(t *testing.T) {
 			action, err := parse.ParseRawAction(&models.RawAction{
-				Type:                   actionTypeJettonSwap,
+				Type:                   "jetton_swap",
 				JettonSwapDex:          &test.dex,
 				JettonSwapMinOutAmount: new("123"),
 			})

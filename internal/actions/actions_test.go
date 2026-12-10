@@ -15,7 +15,7 @@ func TestDetailsType(t *testing.T) {
 		{"ton_transfer", reflect.TypeFor[models.ActionDetailsTonTransfer]()},
 		{"nft_transfer", reflect.TypeFor[models.ActionDetailsNftTransfer]()},
 		{"nft_purchase", reflect.TypeFor[models.ActionDetailsNftTransfer]()},
-		{actionTypeJettonSwap, reflect.TypeFor[models.ActionDetailsJettonSwap]()},
+		{"jetton_swap", reflect.TypeFor[models.ActionDetailsJettonSwap]()},
 		{"multisig_approve", reflect.TypeFor[models.ActionDetailsMultisigApprove]()},
 		{"unknown", reflect.TypeFor[struct{}]()},
 	}
