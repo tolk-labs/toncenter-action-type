@@ -4,7 +4,17 @@ GO ?= go
 BINARY := bin/toncenter-action-type
 GENERATOR := ./cmd/generate-actions
 
-.PHONY: build run fmt test test-live test-saved test-traces test-traces-saved vet check clean
+TON_INDEXER := .deps/ton-indexer
+TON_INDEXER_BRANCH := v1.3
+
+.PHONY: deps build run fmt test test-live test-saved test-traces test-traces-saved vet check clean
+
+deps: $(TON_INDEXER)/ton-index-go/go.mod
+
+$(TON_INDEXER)/ton-index-go/go.mod:
+	gh repo clone https://github.com/toncenter/ton-indexer.git $(TON_INDEXER) -- \
+		--branch $(TON_INDEXER_BRANCH) --single-branch --depth 1 \
+		--no-recurse-submodules
 
 build:
 	$(GO) build -o $(BINARY) $(GENERATOR)

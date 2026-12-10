@@ -11,5 +11,6 @@
 *.test
 
 # Project
+/.deps/
 schemas
 /reports/

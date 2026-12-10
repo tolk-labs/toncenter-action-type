@@ -23,4 +23,4 @@ require (
 	golang.org/x/text v0.29.0 // indirect
 )
 
-replace github.com/toncenter/ton-indexer/ton-index-go => ../../toncenter/ton-indexer/ton-index-go
+replace github.com/toncenter/ton-indexer/ton-index-go => ./.deps/ton-indexer/ton-index-go

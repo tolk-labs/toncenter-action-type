@@ -13,7 +13,7 @@ import (
 
 func main() {
 	var cfg actioncheck.TraceConfig
-	flag.StringVar(&cfg.IndexerDir, "indexer", "../../toncenter/ton-indexer", "Path to the ton-indexer checkout")
+	flag.StringVar(&cfg.IndexerDir, "indexer", ".deps/ton-indexer", "Path to the ton-indexer checkout")
 	flag.StringVar(&cfg.Group, "group", "", "Check only the named fixture group")
 	flag.StringVar(&cfg.SchemaDir, "schemas", "schemas", "Directory with action JSON Schemas")
 	flag.StringVar(&cfg.OutputDir, "output", "reports/action-traces", "Directory for saved responses and reports")

@@ -1,6 +1,6 @@
 # toncenter-action-type
 
-Генерирует JSON Schema полных Actions из локального `ton-indexer`:
+Генерирует JSON Schema полных Actions из `ton-indexer`:
 общие поля, конкретное значение `type` и соответствующий `details`.
 
 ## Структура
@@ -13,12 +13,11 @@
 
 ## Требования
 
-Go 1.27.4 или новее и GNU Make.
+Go 1.27.4 или новее, GNU Make, Git и авторизованный GitHub CLI (`gh`).
 
-Модуль `ton-index-go` подключён через `replace` в `go.mod` к
-`../../toncenter/ton-indexer/ton-index-go`. При другом расположении
-репозитория нужно изменить этот путь. Генератор работает с исходным
-`ton-indexer` v1.3 (коммит `741102a`).
+```sh
+make deps
+```
 
 ## Запуск
 
