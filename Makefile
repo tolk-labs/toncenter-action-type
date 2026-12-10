@@ -32,7 +32,7 @@ test:
 	$(GO) test ./...
 
 test-live:
-	$(GO) run ./cmd/check-actions -known-blocks -limit 100 -timeout 8s
+	$(GO) run ./cmd/check-actions -known-blocks -limit 100 -timeout 8s -attempts 3
 
 test-saved:
 	$(GO) run ./cmd/check-actions -known-blocks -offline

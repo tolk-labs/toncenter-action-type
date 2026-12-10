@@ -1,9 +1,6 @@
 name: Live tests
 
 on:
-  push:
-    branches:
-      - master
   workflow_dispatch:
 
 permissions: { }
@@ -14,13 +11,20 @@ concurrency:
 
 jobs:
   checks:
-    name: Toncenter checks
+    name: Toncenter (${{ matrix.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: tests
 
     permissions:
       contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - test-live
+          - test-traces
 
     steps:
       - name: Check out repository
@@ -39,16 +43,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
       - name: Generate schemas
-        id: schemas
         run: make run
 
-      - name: Run action tests
+      - name: Run tests
         env:
           TONCENTER_API_KEY: ${{ secrets.TONCENTER_API_KEY }}
-        run: make test-live
-
-      - name: Run trace tests
-        if: ${{ !cancelled() && steps.schemas.outcome == 'success' }}
-        env:
-          TONCENTER_API_KEY: ${{ secrets.TONCENTER_API_KEY }}
-        run: make test-traces
+          TEST_TARGET: ${{ matrix.target }}
+        run: make "$TEST_TARGET"
