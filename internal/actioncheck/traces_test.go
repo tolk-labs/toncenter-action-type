@@ -17,6 +17,30 @@ import (
 	"testing"
 )
 
+func TestTraceFixturesManifestOnly(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "ton-index-worker", "ton-mch-engine", "goldens")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const manifest = `{"fixtures":{
+		"hFbFBeQ9VAFwAAkBtMW12x9717DagEwu6U22kGHN-oA=":{"group":"wallet","name":"On chain"},
+		"S1UoXTW1Xn0GwZurMs51oJDDwZHlV7NZ3b5-PsrCnnw=":{"group":"wallet","name":"Local","note":"Local W5R1 execution with a test vector"},
+		"CFl6PQXQyJ4FQFj9YsZwblnCg3m8Po9wuiBmrR4zGz4=":{"group":"wallet","name":"Synthetic","note":"synthetic: generated trace"}
+	}}`
+	if err := os.WriteFile(filepath.Join(dir, "fixtures.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	fixtures, err := loadTraceFixtures(root, "wallet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fixtures) != 1 || fixtures[0].ID != "hFbFBeQ9VAFwAAkBtMW12x9717DagEwu6U22kGHN-oA" {
+		t.Fatalf("expected only the on-chain trace, got %+v", fixtures)
+	}
+}
+
 func TestTraceFixturesLiveAndOffline(t *testing.T) {
 	const (
 		traceID     = "yP_Yos0hs4BFWKUhwJcyi-esSS1Ate5DPfb68dBeevc"

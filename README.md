@@ -88,6 +88,9 @@ go run ./cmd/generate-actions -output /path/to/schemas
 `NullableAccountAddress` или `NullableHashType`. Для встроенных типов имя
 строится по JSON-представлению. Например, `*int64` даёт `NullableInteger`,
 а с тегом `json:",string"` — `NullableString`.
+У `layerzero_send` и `layerzero_send_tokens` комиссии `native_fee` и `zro_fee`
+имеют тип `*big.Int`. В JSON это целые числа произвольной точности или `null`,
+поэтому для них тоже используется `NullableInteger`.
 
 Поле с адресом выглядит так:
 
@@ -213,11 +216,15 @@ go run ./cmd/check-actions -known-blocks -offline -output reports/actions
 
 ### Проверка по трассам из ton-indexer
 
-После генерации схем запустите `make test-traces`. Команда читает `trace-id`
-из YAML-кейсов в `indexer/tests/test_cases/` и манифеста
-`ton-index-worker/ton-mch-engine/goldens/fixtures.json`. Путь к локальному
-`ton-indexer` можно задать флагом `-indexer`. На коммите `741102a` в обоих
-источниках 243 уникальные трассы.
+После генерации схем запустите `make test-traces`. Команда берёт идентификаторы
+трасс из `ton-index-worker/ton-mch-engine/goldens/fixtures.json`. На коммите
+`04d0b1a` из 318 записей для проверки через API подходят 272. Команда
+пропускает 44 синтетические трассы и два локальных запуска кошелька,
+у которых поле `note` начинается с `synthetic:` или `Local W5R1 execution`.
+
+Путь к локальному `ton-indexer` можно задать флагом `-indexer`. Если в старой
+версии есть каталог `indexer/tests/test_cases/`, команда дополнительно
+читает `trace-id` из YAML-файлов и объединяет кейсы с одинаковой трассой.
 
 Команда запрашивает `/api/v3/actions` по каждой трассе, включая `accounts`
 и `transactions_full`, и проходит все страницы по `next_cursor`. Если в

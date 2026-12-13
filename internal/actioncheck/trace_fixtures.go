@@ -3,6 +3,7 @@ package actioncheck
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -36,9 +37,10 @@ func loadTraceFixtures(indexerDir, group string) ([]traceFixture, error) {
 		return nil
 	}
 
+	// Older ton-indexer checkouts also provide classifier cases in YAML.
 	casesDir := filepath.Join(indexerDir, "indexer", "tests", "test_cases")
 	files, err := os.ReadDir(casesDir)
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("read classifier cases: %w", err)
 	}
 
@@ -82,6 +84,7 @@ func loadTraceFixtures(indexerDir, group string) ([]traceFixture, error) {
 		Fixtures map[string]struct {
 			Group string `json:"group"`
 			Name  string `json:"name"`
+			Note  string `json:"note"`
 		} `json:"fixtures"`
 	}
 	if err := json.Unmarshal(data, &manifest); err != nil {
@@ -92,6 +95,10 @@ func loadTraceFixtures(indexerDir, group string) ([]traceFixture, error) {
 	}
 	for traceID, fixture := range manifest.Fixtures {
 		if group != "" && group != fixture.Group {
+			continue
+		}
+		// Generated and locally executed traces cannot be queried on either network.
+		if strings.HasPrefix(fixture.Note, "synthetic:") || strings.HasPrefix(fixture.Note, "Local W5R1 execution") {
 			continue
 		}
 		if err := add(traceID, fixture.Group, fixture.Name); err != nil {

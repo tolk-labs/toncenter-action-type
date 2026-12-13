@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"math/big"
 	"reflect"
 	"slices"
 	"strconv"
@@ -120,7 +121,8 @@ func (g *Generator) sharedScalarRef(t reflect.Type, schema *jsonschema.Schema, n
 	}
 
 	label := strings.ToUpper(kind[:1]) + kind[1:]
-	if t.PkgPath() != "" {
+	// big.Int has the same JSON representation as built-in integers.
+	if t.PkgPath() != "" && t != reflect.TypeFor[big.Int]() {
 		label = t.Name()
 	}
 

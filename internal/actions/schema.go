@@ -3,6 +3,7 @@ package actions
 import (
 	"fmt"
 	"maps"
+	"math/big"
 	"reflect"
 	"slices"
 
@@ -219,9 +220,12 @@ func newReflector() *jsonschema.Reflector {
 	}
 }
 
-// These TON types use MarshalJSON to encode their values as strings.
+// Match the JSON representation of types with custom marshaling.
 func jsonTypeSchema(t reflect.Type) *jsonschema.Schema {
 	switch t {
+	case reflect.TypeFor[big.Int]():
+		return &jsonschema.Schema{Type: "integer"}
+
 	case reflect.TypeFor[models.AccountAddress](),
 		reflect.TypeFor[models.HashType](),
 		reflect.TypeFor[models.BytesType](),

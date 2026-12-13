@@ -1,8 +1,10 @@
 package actions
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"testing"
 
 	validator "github.com/santhosh-tekuri/jsonschema/v6"
@@ -142,6 +144,43 @@ func TestValidateOpcode(t *testing.T) {
 			delete(details, "opcode")
 			if err := compiled.Validate(value); err != nil {
 				t.Fatalf("omitted opcode was rejected: %v", err)
+			}
+		})
+	}
+}
+
+func TestValidateLayerZeroFees(t *testing.T) {
+	fee := new(big.Int).Lsh(big.NewInt(1), 64)
+	fee.Add(fee, big.NewInt(1))
+
+	for _, name := range []string{"layerzero_send", "layerzero_send_tokens"} {
+		t.Run(name, func(t *testing.T) {
+			compiled := compileAction(t, name)
+			action, err := parse.ParseRawAction(&models.RawAction{
+				Type:                   name,
+				LayerzeroSendNativeFee: fee,
+				LayerzeroSendZroFee:    big.NewInt(0),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			value := jsonValue(t, action).(map[string]any)
+			if err := compiled.Validate(value); err != nil {
+				t.Fatalf("serialized LayerZero fees were rejected: %v", err)
+			}
+			send := value["details"].(map[string]any)["layerzero_send_data"].(map[string]any)
+			for _, field := range []string{"native_fee", "zro_fee"} {
+				for _, invalid := range []any{fee.String(), 1.5, map[string]any{}} {
+					send[field] = invalid
+					if err := compiled.Validate(value); err == nil {
+						t.Errorf("accepted invalid %s: %v", field, invalid)
+					}
+				}
+				send[field] = nil
+			}
+			if err := compiled.Validate(value); err != nil {
+				t.Fatalf("null fees were rejected: %v", err)
 			}
 		})
 	}
@@ -298,8 +337,8 @@ func jsonValue(t *testing.T, value any) any {
 		t.Fatal(err)
 	}
 
-	var decoded any
-	if err := json.Unmarshal(data, &decoded); err != nil {
+	decoded, err := validator.UnmarshalJSON(bytes.NewReader(data))
+	if err != nil {
 		t.Fatal(err)
 	}
 
